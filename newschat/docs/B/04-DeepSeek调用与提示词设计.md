@@ -1,6 +1,6 @@
 # DeepSeek 调用与提示词设计
 
-从 app/services/llm.py 的 answer 读到 _generate、payload、valid_citations 和 local。参照 [官方首次调用](https://api-docs.deepseek.com/zh-cn/)、[对话接口](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion) 和 [错误码](https://api-docs.deepseek.com/zh-cn/quick_start/error_codes)。当前环境无密钥，已验证离线替身，尚无真实模型成绩。
+从 app/services/llm.py 的 answer 读到 _generate、payload、valid_citations 和 local。参照 [官方首次调用](https://api-docs.deepseek.com/zh-cn/)、[对话接口](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion) 和 [错误码](https://api-docs.deepseek.com/zh-cn/quick_start/error_codes)。已用虚构新闻验证真实模型调用，详见 06。
 
 ## 从材料到回答
 
