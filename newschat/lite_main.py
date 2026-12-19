@@ -1,4 +1,5 @@
 # 课程版入口，仅加载四个接口和独立页面，不启动上游任务。
+from datetime import date as CalendarDate
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -27,21 +28,39 @@ async def collect() -> dict:
     return await data_service.collect()
 
 
-# 返回按当前数据顺序排列的新闻。
+# 组合筛选，按 ID 查询也保留相同的列表结构。日期未知时不参与日期匹配。
 @app.get("/api/news")
-async def news() -> dict[str, list[News]]:
-    return {"items": await data_service.list_news()}
+async def news(keyword: str = "", source: str = "", date: CalendarDate | None = None,
+               id: int | None = None) -> dict[str, list[News]]:
+    rows = await data_service.list_news()
+    query = keyword.strip().casefold()
+    return {"items": [
+        row for row in rows
+        if (id is None or row.id == id)
+        and (not source or row.source == source)
+        and (not date or (row.published_at or "")[:10] == date.isoformat())
+        and query in f"{row.title} {row.summary}".casefold()
+    ]}
 
 
 # 通过会话编号恢复上下文，按检索结果更新清单并封装回答。
 @app.post("/api/chat")
 async def chat(req: ChatRequest) -> ChatResponse:
-    cid = req.conversation_id if req.conversation_id in sessions else uuid4()
-    state = sessions.setdefault(cid, State())
+    cid = req.conversation_id or uuid4()
+    if req.single_turn:
+        state = State()
+    else:
+        if cid not in sessions:
+            cid = uuid4()
+            sessions[cid] = State()
+        state = sessions[cid]
     selection = retrieval.resolve(req, state, await data_service.list_news())
-    refs = selection.refs
+    refs = selection.refs[:3]
     if refs:
         result = await llm.answer(req.message, refs, state.history.copy())
+        if result.mode == "insufficient":
+            return ChatResponse(**result.model_dump(), conversation_id=cid,
+                                references=[], display_ids=state.display_ids)
         state.selected_ids = [row.id for row in refs]
         if selection.replace_list:
             state.display_ids = state.selected_ids.copy()

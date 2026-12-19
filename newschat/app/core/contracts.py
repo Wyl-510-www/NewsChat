@@ -21,6 +21,7 @@ class ChatRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     message: str = Field(min_length=1, max_length=2000)
     conversation_id: UUID | None = None
+    single_turn: bool = False
     selected_ids: list[int] = Field(default_factory=list, max_length=3)
 
 
@@ -48,6 +49,7 @@ class Selection:
 # 回答服务返回正文和运行模式。
 class Answer(BaseModel):
     answer: str
+    fallback_reason: str | None = None
     mode: Literal["local", "model", "clarify", "insufficient"]
 
 
