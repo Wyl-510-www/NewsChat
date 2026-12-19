@@ -174,6 +174,11 @@ function clock(date) {
   return [date.getHours(), date.getMinutes()].map(n => String(n).padStart(2, '0')).join(':');
 }
 
+// 失败时补充“保留上次成功的内容”，前文已有句号就直接接下一句，避免出现“。，”。
+function keepTail(text) {
+  return (/[。！？.!?]$/.test(text) ? '' : '，') + '保留上次成功的内容。';
+}
+
 // 状态栏文案统一追加“上次成功更新”，采集失败时也能看到之前成功的时间。
 function setStatus(text) {
   byId('status').textContent = text + (lastSuccess ? ' · 上次成功更新 ' + clock(lastSuccess) : '');
@@ -188,10 +193,12 @@ async function request(path, data, timeout = DEFAULT_TIMEOUT) {
       ? {signal: controller.signal}
       : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data), signal: controller.signal});
     if (response.status === 409) throw new Error('会话已在别处重置，请点击“新对话”后重新提问。');
+    if (response.status === 422) throw new Error('请求参数未被后端接受（422），请检查输入；若刚切换“单轮对照”，请确认后端已合并最新接口。');
     if (!response.ok) throw new Error('请求失败（' + response.status + '），请稍后重试。');
     return await response.json();
   } catch (error) {
     if (error.name === 'AbortError') throw new Error('请求超时（' + Math.round(timeout / 1000) + ' 秒），请检查本地服务后重试。');
+    if (error.name === 'TypeError') throw new Error('无法连接本地服务，请确认后端已启动后重试。');
     throw error;
   } finally {
     clearTimeout(timer);
@@ -375,7 +382,8 @@ byId('collect').onclick = () => run(async () => {
   try {
     result = await request('collect', {});
   } catch (error) {
-    setStatus('更新失败：' + (error.message || '请稍后重试') + (lastSuccess ? '，保留上次成功的内容。' : ''));
+    const base = '更新失败：' + (error.message || '请稍后重试');
+    setStatus(base + (lastSuccess ? keepTail(base) : ''));
     throw error;
   }
   const sources = Array.isArray(result.sources) ? result.sources.filter(Boolean) : [];
@@ -390,7 +398,7 @@ byId('collect').onclick = () => run(async () => {
   }
   if (result.reason) line += '；' + result.reason;
   if (result.mode === 'failed') {
-    setStatus(line + (lastSuccess ? '，保留上次成功的内容。' : ''));
+    setStatus(line + (lastSuccess ? keepTail(line) : ''));
     return;
   }
   const backendTime = result.last_success ? new Date(result.last_success) : null;

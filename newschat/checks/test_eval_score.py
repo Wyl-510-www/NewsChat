@@ -101,6 +101,43 @@ class EvalScoreTests(unittest.TestCase):
         blank[0]["list_updated"] = ""
         self.assertTrue(any("list_updated" in item for item in score.validate(blank)))
 
+    # mode/expect/actual_mode 写错要在校验里报出，不能被静默忽略后仍算正式成绩。
+    def test_validate_flags_invalid_values(self) -> None:
+        rows = [dict(row) for row in make_official_rows()]
+        rows[0]["mode"] = "singel"
+        rows[1]["expect"] = "selec"
+        rows[2]["actual_mode"] = "模型回答"
+        errors = score.validate(rows)
+        self.assertTrue(any("mode「singel」" in item for item in errors))
+        self.assertTrue(any("expect「selec」" in item for item in errors))
+        self.assertTrue(any("actual_mode「模型回答」" in item for item in errors))
+
+    # 调试统计的表头不能写 15 组（分母其实是已记录组数）；正式汇总才按 15 组。
+    def test_completion_label_matches_denominator(self) -> None:
+        debug_table = score.render(self.rows)
+        self.assertIn("已记录组数", debug_table)
+        self.assertNotIn("三轮全对组数/15 组", debug_table)
+        official_table = score.render(make_official_rows(), official=True)
+        self.assertIn("三轮全对组数/15 组", official_table)
+
+    # 引用数填写异常时分子不应被算成负数。
+    def test_citation_clamped(self) -> None:
+        rows = [dict(row) for row in self.rows]
+        rows[0]["citation_ok"] = "-2"
+        self.assertEqual(score.summarize(rows, "single")["citation"], (1, 2))
+
+    # 通配路径（Windows cmd 不展开 *）由脚本自行展开；没有匹配时报错。
+    def test_glob_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("a.csv", "b.csv"):
+                Path(tmp, name).write_text(
+                    (ROOT / "eval" / "example_records.csv").read_text(encoding="utf-8-sig"),
+                    encoding="utf-8-sig")
+            rows = score.load_rows([str(Path(tmp) / "*.csv")])
+            self.assertEqual(len(rows), len(self.rows) * 2)
+            with self.assertRaises(ValueError):
+                score.load_rows([str(Path(tmp) / "*.none")])
+
     # 15 组齐全时校验通过，整组完成率按 15 组作分母。
     def test_official_full_groups(self) -> None:
         rows = make_official_rows()

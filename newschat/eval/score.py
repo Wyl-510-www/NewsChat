@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import glob
 import sys
 from collections import OrderedDict
 from pathlib import Path
@@ -36,6 +37,8 @@ FALSE_WORDS = {"0", "否", "n", "no", "false", "错", "错误", "✗"}
 MODES = (("single", "单轮"), ("multi", "多轮"))
 OFFICIAL_GROUPS = tuple(f"{index:02d}" for index in range(1, 16))
 OFFICIAL_TURNS = ("1", "2", "3")
+ALLOWED_EXPECTS = ("list", "select", "compare", "clarify", "insufficient", "answer")
+ALLOWED_ACTUAL_MODES = ("model", "local", "clarify", "insufficient")
 
 
 def parse_ids(text: object) -> list[str]:
@@ -69,9 +72,19 @@ def parse_number(text: object) -> float | None:
 
 
 def load_rows(paths: list[str | Path]) -> list[dict[str, str]]:
-    """读取一份或多份记录 CSV，校验表头并跳过完全空白行。"""
+    """读取一份或多份记录 CSV，校验表头并跳过完全空白行；路径支持 * 通配（Windows cmd 不会自动展开）。"""
     rows: list[dict[str, str]] = []
+    expanded: list[str] = []
     for raw_path in paths:
+        text = str(raw_path)
+        if any(char in text for char in "*?["):
+            matches = sorted(glob.glob(text))
+            if not matches:
+                raise ValueError(f"没有匹配的记录文件: {text}")
+            expanded.extend(matches)
+        else:
+            expanded.append(text)
+    for raw_path in expanded:
         path = Path(raw_path)
         with path.open("r", encoding="utf-8-sig", newline="") as fh:
             reader = csv.DictReader(fh)
@@ -88,8 +101,19 @@ def load_rows(paths: list[str | Path]) -> list[dict[str, str]]:
 
 
 def validate(rows: list[dict[str, str]]) -> list[str]:
-    """正式汇总前的完整性校验：逐模式必须覆盖 01–15 组、每组轮次 1/2/3 各一条，list 轮次须填 list_updated。"""
+    """正式汇总前的完整性校验：逐模式覆盖 01–15 组、每组轮次 1/2/3 各一条，取值合法，list 轮次须填 list_updated。"""
     errors: list[str] = []
+    for row in rows:
+        mode_value = row.get("mode", "").strip().lower()
+        source = row.get("_file", "?")
+        if mode_value not in ("single", "multi"):
+            errors.append(f"mode「{row.get('mode', '')}」不是 single/multi（{source}）")
+        expect = row.get("expect", "").strip().lower()
+        if expect not in ALLOWED_EXPECTS:
+            errors.append(f"expect「{row.get('expect', '')}」不在 {'、'.join(ALLOWED_EXPECTS)} 中（{source} 组 {row.get('group', '') or '空'} 第 {row.get('turn', '') or '空'} 轮）")
+        actual = row.get("actual_mode", "").strip().lower()
+        if actual and actual not in ALLOWED_ACTUAL_MODES:
+            errors.append(f"actual_mode「{row.get('actual_mode', '')}」不在 {'、'.join(ALLOWED_ACTUAL_MODES)} 中（{source} 组 {row.get('group', '') or '空'} 第 {row.get('turn', '') or '空'} 轮）")
     for mode, label in MODES:
         chosen = [row for row in rows if row.get("mode", "").strip().lower() == mode]
         if not chosen:
@@ -111,7 +135,8 @@ def validate(rows: list[dict[str, str]]) -> list[str]:
                 errors.append(f"{where} 重复记录，首次出现在 {seen[key]}")
             else:
                 seen[key] = source
-            if row.get("expect", "").strip().lower() == "list" and parse_ids(row.get("expected_ids")):
+            expect_value = row.get("expect", "").strip().lower()
+            if expect_value == "list" and parse_ids(row.get("expected_ids")):
                 if parse_flag(row.get("list_updated")) is None:
                     errors.append(f"{where} 为 list 轮次但 list_updated 未填 是/否")
         for group in OFFICIAL_GROUPS:
@@ -162,7 +187,7 @@ def summarize(rows: list[dict[str, str]], mode: str, official: bool = False) -> 
             ok = int(parse_number(row.get("citation_ok")) or 0)
             if total > 0:
                 cite_den += total
-                cite_num += min(ok, total)
+                cite_num += max(0, min(ok, total))
 
         value = parse_number(row.get("elapsed_ms"))
         if value is not None:
@@ -225,7 +250,7 @@ def render(rows: list[dict[str, str]], official: bool = False) -> str:
         f"| 检索命中率 Hit@3 | {percent(summary['single']['hit3'])} | {percent(summary['multi']['hit3'])} |",
         f"| 指代准确率 | {percent(summary['single']['ref'])} | {percent(summary['multi']['ref'])} |",
         f"| 回答正确率 | {percent(summary['single']['answer'])} | {percent(summary['multi']['answer'])} |",
-        f"| 多轮任务完成率（三轮全对组数/15 组） | {percent(summary['single']['full'])} | {percent(summary['multi']['full'])} |",
+        f"| 多轮任务完成率（三轮全对组数/{'15 组' if official else '已记录组数'}） | {percent(summary['single']['full'])} | {percent(summary['multi']['full'])} |",
         f"| 引用准确率 | {percent(summary['single']['citation'])} | {percent(summary['multi']['citation'])} |",
         f"| 平均耗时（ms） | {average(summary['single']['elapsed'])} | {average(summary['multi']['elapsed'])} |",
         f"| 回退轮次 | {summary['single']['fallback']} | {summary['multi']['fallback']} |",

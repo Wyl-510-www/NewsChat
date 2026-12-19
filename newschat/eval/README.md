@@ -36,7 +36,7 @@
 | `ref_links` | 引用对应的原文链接，多个用 `;`，与 `ref_ids` 顺序一致，便于逐条核对引用是否支持陈述 |
 | `display_ids` | 接口返回的当前清单 ID（页面顶部「当前清单 · 1. ID …」），按展示顺序填 |
 | `list_updated` | **本轮是否真的替换了当前清单**：`是` / `否`。`list` 轮次的每行必填；旧清单没换新时填 `否`（此时即使旧清单里含标准 ID 也不算检索命中） |
-| `actual_mode` | 本轮实际运行模式：`model`（模型回答）/ `local`（本地材料）/ `clarify`（等待澄清）/ `insufficient`（证据不足），照页面标签填 |
+| `actual_mode` | 本轮实际运行模式，填英文值：`model`（模型回答）/ `local`（本地材料）/ `clarify`（等待澄清）/ `insufficient`（证据不足），照页面标签对应填写 |
 | `answer` | 回答正文，照抄（用于人工复核与失败案例分析） |
 | `answer_ok` | 人工判定：回答/澄清是否符合原文与提问，`1` 对、`0` 错 |
 | `citation_ok` / `citation_total` | 人工核查引用：实际支持对应陈述的引用数 / 核查的引用总数；没有引用则留空 |
@@ -63,5 +63,5 @@ python eval/score.py eval/records/*.csv --out eval/summary.md               # �
 python eval/score.py eval/records/*.csv --strict --out eval/summary.md      # 正式汇总（校验 01–15 组，可写 summary.md）
 ```
 
-只依赖标准库；Windows 下用虚拟环境的解释器执行即可（`.venv\Scripts\python eval/score.py ...`）。
-正式汇总前必须四级齐备：单轮、多轮各 15 组、每组第 1/2/3 轮唯一，缺行或重复会被 `--strict` 拒绝（报「完整性问题」并退出）。单测在 `checks/test_eval_score.py`，随 `python -m unittest discover -s checks -v` 一起跑。
+只依赖标准库；Windows 下用虚拟环境的解释器执行即可（`.venv\Scripts\python eval/score.py ...`），通配路径 `eval/records/*.csv` 在 cmd/PowerShell 下脚本会自行展开。
+正式汇总前必须四份记录（C/E/B/D）齐全：单轮、多轮各 15 组、每组第 1/2/3 轮唯一，且 `mode`、`expect`、`actual_mode` 取值合法；缺行、重复或取值越界会被 `--strict` 拒绝（报「完整性问题」并退出）。单测在 `checks/test_eval_score.py`，随 `python -m unittest discover -s checks -v` 一起跑。

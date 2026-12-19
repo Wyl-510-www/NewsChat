@@ -48,6 +48,12 @@ class PageTests(unittest.TestCase):
         ):
             self.assertIn(label, self.html)
 
+    # 聊天超时必须大于后端模型预算（最大 120 秒），否则模型还没回退页面就先报超时；普通请求仍为 20 秒。
+    def test_timeout_budget(self) -> None:
+        self.assertIn("CHAT_TIMEOUT = 135000", self.html)
+        self.assertIn("DEFAULT_TIMEOUT = 20000", self.html)
+        self.assertIn("request('chat', data, CHAT_TIMEOUT)", self.html)
+
 
 if __name__ == "__main__":
     unittest.main()
