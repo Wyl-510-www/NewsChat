@@ -12,6 +12,11 @@ def build() -> Path:
         "start.cmd", "start.command", "launch.py", "requirements-lite.txt",
         "README.md", ".env.example", "lite_main.py", "web/index.html",
     )]
+    # D 的公共测试依赖评分程序与合成样例，正式记录不得随包分发。
+    if (root / "checks" / "test_eval_score.py").is_file():
+        files.extend(root / "eval" / name for name in (
+            "score.py", "example_records.csv", "records_template.csv", "README.md",
+        ))
     for pattern in ("app/**/*.py", "checks/test_*.py", "b_tests/test_*.py", "docs/B/*.md"):
         files.extend(sorted(root.glob(pattern)))
     for line in (root / ".env.example").read_text(encoding="utf-8").splitlines():
