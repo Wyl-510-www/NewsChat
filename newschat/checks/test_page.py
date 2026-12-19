@@ -30,7 +30,7 @@ class PageTests(unittest.TestCase):
         ):
             self.assertIn(marker, self.html)
 
-    # 四种运行模式、回退原因、单轮对照和采集部分失败/失败的文案都要能显示。
+    # 四种运行模式、回退原因、单轮对照、采集部分失败/失败、上次成功更新以及左栏筛选范围说明都要能显示。
     def test_page_marks_modes(self) -> None:
         for label in (
             "本地材料",
@@ -42,6 +42,9 @@ class PageTests(unittest.TestCase):
             "部分来源更新",
             "采集失败",
             "上次成功更新",
+            "左栏筛选",
+            "只影响列表展示",
+            "不改问答检索",
         ):
             self.assertIn(label, self.html)
 

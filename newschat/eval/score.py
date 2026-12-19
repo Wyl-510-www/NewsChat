@@ -1,8 +1,8 @@
 """按对照实验记录表统计 NewsChat 的多轮/单轮指标。
 
 用法:
-    python eval/score.py eval/example_records.csv
-    python eval/score.py eval/records/*.csv --out eval/summary.md
+    python eval/score.py eval/example_records.csv                    # 调试统计（不校验 15 组完整性）
+    python eval/score.py eval/records/*.csv --strict --out eval/summary.md   # 正式汇总（逐模式校验 01–15 组）
 
 只使用标准库，字段含义见 eval/README.md。
 """
@@ -24,6 +24,7 @@ REQUIRED_COLUMNS = (
     "expected_ids",
     "ref_ids",
     "display_ids",
+    "list_updated",
     "answer_ok",
     "citation_ok",
     "citation_total",
@@ -33,6 +34,8 @@ REQUIRED_COLUMNS = (
 TRUE_WORDS = {"1", "是", "y", "yes", "true", "对", "正确", "✓"}
 FALSE_WORDS = {"0", "否", "n", "no", "false", "错", "错误", "✗"}
 MODES = (("single", "单轮"), ("multi", "多轮"))
+OFFICIAL_GROUPS = tuple(f"{index:02d}" for index in range(1, 16))
+OFFICIAL_TURNS = ("1", "2", "3")
 
 
 def parse_ids(text: object) -> list[str]:
@@ -84,7 +87,41 @@ def load_rows(paths: list[str | Path]) -> list[dict[str, str]]:
     return rows
 
 
-def summarize(rows: list[dict[str, str]], mode: str) -> dict[str, object]:
+def validate(rows: list[dict[str, str]]) -> list[str]:
+    """正式汇总前的完整性校验：逐模式必须覆盖 01–15 组、每组轮次 1/2/3 各一条，list 轮次须填 list_updated。"""
+    errors: list[str] = []
+    for mode, label in MODES:
+        chosen = [row for row in rows if row.get("mode", "").strip().lower() == mode]
+        if not chosen:
+            errors.append(f"{label}（{mode}）没有任何记录")
+            continue
+        seen: dict[tuple[str, str], str] = {}
+        for row in chosen:
+            group = row.get("group", "").strip()
+            turn = row.get("turn", "").strip()
+            source = row.get("_file", "?")
+            where = f"{label} 组 {group or '空'} 第 {turn or '空'} 轮（{source}）"
+            if group not in OFFICIAL_GROUPS:
+                errors.append(f"{label} 组号 {group or '空'} 不在 01–15 范围内（{source}）")
+                continue
+            if turn not in OFFICIAL_TURNS:
+                errors.append(f"{where} 的轮次不是 1/2/3")
+            key = (group, turn)
+            if key in seen:
+                errors.append(f"{where} 重复记录，首次出现在 {seen[key]}")
+            else:
+                seen[key] = source
+            if row.get("expect", "").strip().lower() == "list" and parse_ids(row.get("expected_ids")):
+                if parse_flag(row.get("list_updated")) is None:
+                    errors.append(f"{where} 为 list 轮次但 list_updated 未填 是/否")
+        for group in OFFICIAL_GROUPS:
+            missing = [turn for turn in OFFICIAL_TURNS if (group, turn) not in seen]
+            if missing:
+                errors.append(f"{label} 第 {group} 组缺第 {'、'.join(missing)} 轮")
+    return errors
+
+
+def summarize(rows: list[dict[str, str]], mode: str, official: bool = False) -> dict[str, object]:
     """统计一种对话模式下的各项指标，返回分子分母方便核对。"""
     chosen = [row for row in rows if row.get("mode", "").strip().lower() == mode]
 
@@ -100,10 +137,12 @@ def summarize(rows: list[dict[str, str]], mode: str) -> dict[str, object]:
         expect = row.get("expect", "").strip().lower()
         expected = parse_ids(row.get("expected_ids"))
 
-        # 检索命中率：只看需要列出清单（检索）且有标准报道的轮次，前三条展示清单命中任一标准 ID 即算命中。
+        # 检索命中率：只看需要列出清单（检索）且有标准报道的轮次；必须本轮确实替换了清单（list_updated=是），
+        # 且新清单前三条含任一标准 ID，旧清单里碰巧含标准 ID 不算命中。
         if expect == "list" and expected:
             hit_den += 1
-            if any(item in parse_ids(row.get("display_ids"))[:3] for item in expected):
+            updated = parse_flag(row.get("list_updated")) == 1
+            if updated and any(item in parse_ids(row.get("display_ids"))[:3] for item in expected):
                 hit_num += 1
 
         # 指代准确率：序号/代词选文类轮次，实际引用集合与标准 ID 集合完全一致才算对。
@@ -141,14 +180,16 @@ def summarize(rows: list[dict[str, str]], mode: str) -> dict[str, object]:
         flags = [parse_flag(turn.get("answer_ok")) for turn in turns]
         if len(turns) == 3 and all(flag == 1 for flag in flags):
             full_groups += 1
+    group_total = len(OFFICIAL_GROUPS) if official else len(groups)
 
     return {
         "rows": len(chosen),
         "groups": len(groups),
+        "group_total": group_total,
         "hit3": (hit_num, hit_den),
         "ref": (ref_num, ref_den),
         "answer": (answer_num, answer_den),
-        "full": (full_groups, len(groups)),
+        "full": (full_groups, group_total),
         "citation": (cite_num, cite_den),
         "elapsed": elapsed,
         "fallback": fallback,
@@ -168,16 +209,23 @@ def average(values: list[float]) -> str:
     return f"{sum(values) / len(values):.0f}"
 
 
-def render(rows: list[dict[str, str]]) -> str:
-    summary = {mode: summarize(rows, mode) for mode, _ in MODES}
+def render(rows: list[dict[str, str]], official: bool = False) -> str:
+    summary = {mode: summarize(rows, mode, official=official) for mode, _ in MODES}
+    header = (
+        "**正式汇总**：已按单轮/多轮逐模式校验 01–15 组、每组第 1–3 轮；整组完成率按 15 组计算。"
+        if official
+        else "**调试统计**：未校验 01–15 组完整性，不能作为正式成绩；正式汇总请加 `--strict`。"
+    )
     lines = [
+        header,
+        "",
         "| 指标 | 单轮 | 多轮 |",
         "|---|---:|---:|",
         f"| 记录行数 / 组数 | {summary['single']['rows']} / {summary['single']['groups']} | {summary['multi']['rows']} / {summary['multi']['groups']} |",
         f"| 检索命中率 Hit@3 | {percent(summary['single']['hit3'])} | {percent(summary['multi']['hit3'])} |",
         f"| 指代准确率 | {percent(summary['single']['ref'])} | {percent(summary['multi']['ref'])} |",
         f"| 回答正确率 | {percent(summary['single']['answer'])} | {percent(summary['multi']['answer'])} |",
-        f"| 多轮任务完成率（三轮全对组数/组数） | {percent(summary['single']['full'])} | {percent(summary['multi']['full'])} |",
+        f"| 多轮任务完成率（三轮全对组数/15 组） | {percent(summary['single']['full'])} | {percent(summary['multi']['full'])} |",
         f"| 引用准确率 | {percent(summary['single']['citation'])} | {percent(summary['multi']['citation'])} |",
         f"| 平均耗时（ms） | {average(summary['single']['elapsed'])} | {average(summary['multi']['elapsed'])} |",
         f"| 回退轮次 | {summary['single']['fallback']} | {summary['multi']['fallback']} |",
@@ -188,6 +236,8 @@ def render(rows: list[dict[str, str]]) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="统计 NewsChat 单轮/多轮对照实验记录")
     parser.add_argument("records", nargs="+", help="一份或多份 records CSV")
+    parser.add_argument("--strict", action="store_true",
+                        help="正式汇总：逐模式校验 01–15 组、每组 1/2/3 轮，缺行或重复时报错退出")
     parser.add_argument("--out", default="", help="把 Markdown 结果另存到文件")
     args = parser.parse_args(argv)
 
@@ -200,7 +250,17 @@ def main(argv: list[str] | None = None) -> int:
         print("记录为空，没有可统计的行。", file=sys.stderr)
         return 1
 
-    table = render(rows)
+    errors = validate(rows)
+    if errors:
+        print(f"完整性问题（{len(errors)} 项）：", file=sys.stderr)
+        for item in errors:
+            print(f"- {item}", file=sys.stderr)
+        if args.strict:
+            print("正式汇总未生成：请先补齐或修正记录表，再重新运行 --strict。", file=sys.stderr)
+            return 2
+        print("当前只输出调试统计，不能作为正式成绩。", file=sys.stderr)
+
+    table = render(rows, official=args.strict)
     print(table)
     if args.out:
         out_path = Path(args.out)

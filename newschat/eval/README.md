@@ -16,8 +16,9 @@
 ## 怎么记
 
 1. 从 `records_template.csv` 复制一份到 `eval/records/<你的代号>.csv`（如 `eval/records/C.csv`）。
-2. 每问一轮记一行；**缺失、超时、失败的行也要保留**，在 `note` 里写明原因。
-3. 跑完后执行 `python eval/score.py eval/records/*.csv --out eval/summary.md` 得到汇总表（D 最后汇总用）。
+2. 每问一轮记一行；**缺失、超时、失败的行也要保留**，在 `answer`、`actual_mode`、`fail_reason` 里写明现场情况。
+3. 跑完后执行 `python eval/score.py eval/records/*.csv --out eval/summary.md` 得调试统计；
+   **正式汇总必须加 `--strict`**：`python eval/score.py eval/records/*.csv --strict --out eval/summary.md`，脚本会逐模式校验 01–15 组、每组第 1/2/3 轮各一条，缺行、重复或组号越界直接报错退出（退出码 2），不会生成正式成绩。
 4. `eval/example_records.csv` 只是格式示例（两条虚构样本的合成数据），**不是真实成绩**。
 
 ## 字段说明
@@ -32,19 +33,24 @@
 | `expect` | 这一轮应执行的动作：`list`（列出/检索清单）、`select`（按序号或指代选文）、`compare`（比较两篇）、`clarify`（应澄清或拒答越界）、`insufficient`（应说明材料不足）、`answer`（基于已选直接回答） |
 | `expected_ids` | 标准新闻 ID，多个用 `;` 分隔；`clarify`/`insufficient` 留空 |
 | `ref_ids` | 页面实际引用的新闻 ID（回答下方「引用 [ID]」那几个），多个用 `;` |
+| `ref_links` | 引用对应的原文链接，多个用 `;`，与 `ref_ids` 顺序一致，便于逐条核对引用是否支持陈述 |
 | `display_ids` | 接口返回的当前清单 ID（页面顶部「当前清单 · 1. ID …」），按展示顺序填 |
+| `list_updated` | **本轮是否真的替换了当前清单**：`是` / `否`。`list` 轮次的每行必填；旧清单没换新时填 `否`（此时即使旧清单里含标准 ID 也不算检索命中） |
+| `actual_mode` | 本轮实际运行模式：`model`（模型回答）/ `local`（本地材料）/ `clarify`（等待澄清）/ `insufficient`（证据不足），照页面标签填 |
+| `answer` | 回答正文，照抄（用于人工复核与失败案例分析） |
 | `answer_ok` | 人工判定：回答/澄清是否符合原文与提问，`1` 对、`0` 错 |
 | `citation_ok` / `citation_total` | 人工核查引用：实际支持对应陈述的引用数 / 核查的引用总数；没有引用则留空 |
 | `elapsed_ms` | 该轮从发送到回答的耗时（毫秒），可从浏览器开发者工具或自己计时 |
 | `fallback` | 是否回退本地材料：`是` / `否` |
-| `note` | 回退原因、报错、失败说明等 |
+| `fail_reason` | 该轮失败/回退原因（如模型请求超时、引用与材料不符、序号澄清、单轮无旧清单等），成功可留空 |
+| `note` | 其他备注（如演示环境、异常说明） |
 
 ## 指标定义（同任务单）
 
-- **检索命中率 Hit@3**：只看 `expect=list` 且填了 `expected_ids` 的轮次；`display_ids` 前三条里含任一标准 ID 即命中。
+- **检索命中率 Hit@3**：只看 `expect=list` 且填了 `expected_ids` 的轮次；必须本轮 `list_updated=是`（确实换了新清单），且新 `display_ids` 前三条含任一标准 ID 才记命中；`list_updated=否` 或未填一律记未命中。
 - **指代准确率**：只看 `expect=select/compare` 且填了 `expected_ids` 的轮次；`ref_ids` 集合与 `expected_ids` 集合完全一致才算对。
 - **回答正确率**：`answer_ok` 为 `1` 的行数 ÷ 已判定行数。
-- **多轮任务完成率**：三轮 `answer_ok` 全为 `1` 的组数 ÷ 已记录的组数（两种模式分开报）。
+- **多轮任务完成率**：三轮 `answer_ok` 全为 `1` 的组数 ÷ 组数；`--strict` 正式汇总时固定按 15 组作分母，调试统计按已记录组数。
 - **引用准确率**：Σ`citation_ok` ÷ Σ`citation_total`（只算 `citation_total>0` 的行）。
 - **平均耗时 / 回退轮次**：`elapsed_ms` 平均值；`fallback=是` 的行数。
 
@@ -52,8 +58,10 @@
 
 ```sh
 cd newschat
-python eval/score.py eval/example_records.csv
-python eval/score.py eval/records/*.csv --out eval/summary.md
+python eval/score.py eval/example_records.csv                               # 调试统计（不校验 15 组）
+python eval/score.py eval/records/*.csv --out eval/summary.md               # 调试统计
+python eval/score.py eval/records/*.csv --strict --out eval/summary.md      # 正式汇总（校验 01–15 组，可写 summary.md）
 ```
 
-只依赖标准库；Windows 下用虚拟环境的解释器执行即可（`.venv\Scripts\python eval/score.py ...`）。单测在 `checks/test_eval_score.py`，随 `python -m unittest discover -s checks -v` 一起跑。
+只依赖标准库；Windows 下用虚拟环境的解释器执行即可（`.venv\Scripts\python eval/score.py ...`）。
+正式汇总前必须四级齐备：单轮、多轮各 15 组、每组第 1/2/3 轮唯一，缺行或重复会被 `--strict` 拒绝（报「完整性问题」并退出）。单测在 `checks/test_eval_score.py`，随 `python -m unittest discover -s checks -v` 一起跑。

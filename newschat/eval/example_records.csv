@@ -1,13 +1,13 @@
-﻿group,type,owner,mode,turn,question,expect,expected_ids,ref_ids,display_ids,answer_ok,citation_ok,citation_total,elapsed_ms,fallback,note
-01,基础查询,C,single,1,列出今天有哪些值得关注的新闻,list,83;41;72,83;41;72,83;41;72,1,1,1,900,否,示例数据
-01,基础查询,C,single,2,帮我总结第二条,select,41,,,0,,,700,否,单轮不读旧清单 返回澄清
-01,基础查询,C,single,3,它和第一条有什么不同,compare,83;41,,,0,,,650,否,
-01,基础查询,C,multi,1,列出今天有哪些值得关注的新闻,list,83;41;72,83;41;72,83;41;72,1,1,1,850,否,示例数据
-01,基础查询,C,multi,2,帮我总结第二条,select,41,41,83;41;72,1,1,1,900,否,
-01,基础查询,C,multi,3,它和第一条有什么不同,compare,41;83,41;83,83;41;72,1,2,2,1100,否,
-13,越界,D,single,1,列出最近新闻,list,83;41;72,83;41;72,83;41;72,1,1,1,900,否,示例数据
-13,越界,D,single,2,第四条说了什么,clarify,,,,1,,,700,否,应提示先列清单或越界
-13,越界,D,single,3,第一条的原文链接,select,83,,,0,,,720,否,单轮无清单可选
-13,越界,D,multi,1,列出最近新闻,list,83;41;72,83;41;72,83;41;72,1,1,1,880,否,示例数据
-13,越界,D,multi,2,第四条说了什么,clarify,,,,1,,,700,否,应提示序号越界
-13,越界,D,multi,3,第一条的原文链接,select,83,83,83;41;72,1,1,1,780,否,
+﻿group,type,owner,mode,turn,question,expect,expected_ids,ref_ids,ref_links,display_ids,list_updated,actual_mode,answer,answer_ok,citation_ok,citation_total,elapsed_ms,fallback,fail_reason,note
+01,基础查询,C,single,1,列出今天有哪些值得关注的新闻,list,83;41;72,83;41;72,https://example.org/83;https://example.org/41;https://example.org/72,83;41;72,是,local,[83] 青禾市试点夜间公交：两条夜间公交线将试运行一个月。,1,1,1,900,否,,示例数据
+01,基础查询,C,single,2,帮我总结第二条,select,41,,,,否,clarify,请先列出新闻再按序号追问。,0,,,700,否,单轮不读旧清单,单轮对照基线
+01,基础查询,C,single,3,它和第一条有什么不同,compare,83;41,,,,否,clarify,请先列出新闻再按序号追问。,0,,,650,否,单轮不读旧清单,
+01,基础查询,C,multi,1,列出今天有哪些值得关注的新闻,list,83;41;72,83;41;72,https://example.org/83;https://example.org/41;https://example.org/72,83;41;72,是,local,[83] 青禾市试点夜间公交：两条夜间公交线将试运行一个月。,1,1,1,850,否,,示例数据
+01,基础查询,C,multi,2,帮我总结第二条,select,41,41,https://example.org/41,83;41;72,否,local,[41] 夜班公交增加高校站点：夜班公交新增三处高校站点。,1,1,1,900,否,,
+01,基础查询,C,multi,3,它和第一条有什么不同,compare,41;83,41;83,https://example.org/41;https://example.org/83,83;41;72,否,local,两篇都讲到夜班公交：一篇说线路试运行 一篇说新增高校站点。,1,2,2,1100,否,,
+13,越界,D,single,1,列出最近新闻,list,83;41;72,83;41;72,https://example.org/83;https://example.org/41;https://example.org/72,83;41;72,是,local,[83] 青禾市试点夜间公交：两条夜间公交线将试运行一个月。,1,1,1,900,否,,示例数据
+13,越界,D,single,2,第四条说了什么,clarify,,,,,否,clarify,序号超出当前清单，请重新选择。,1,,,700,否,,应提示越界
+13,越界,D,single,3,第一条的原文链接,select,83,,,,否,clarify,请先列出新闻再按序号追问。,0,,,720,否,单轮无清单可选,
+13,越界,D,multi,1,列出最近新闻,list,83;41;72,83;41;72,https://example.org/83;https://example.org/41;https://example.org/72,83;41;72,是,local,[83] 青禾市试点夜间公交：两条夜间公交线将试运行一个月。,1,1,1,880,否,,示例数据
+13,越界,D,multi,2,第四条说了什么,clarify,,,,,否,clarify,序号超出当前清单，请重新选择。,1,,,700,否,,应提示越界
+13,越界,D,multi,3,第一条的原文链接,select,83,83,https://example.org/83,83;41;72,否,local,[83] 青禾市试点夜间公交：两条夜间公交线将试运行一个月。,1,1,1,780,否,,

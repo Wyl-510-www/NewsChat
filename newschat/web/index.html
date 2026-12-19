@@ -91,7 +91,7 @@ form button { color:white; background:var(--blue); border:0; padding:9px 19px }
   <div class="layout">
     <section aria-label="新闻列表">
       <div class="bar"><h2>新闻速览</h2><button id="collect">更新新闻</button></div>
-      <div class="filters" role="search" aria-label="筛选新闻">
+      <div class="filters" role="search" aria-label="左栏筛选（只影响列表展示，不改问答检索）">
         <input id="filterQ" type="search" maxlength="60" placeholder="搜索标题或摘要" aria-label="搜索新闻">
         <select id="filterSource" aria-label="按来源筛选"><option value="">全部来源</option></select>
         <select id="filterRange" aria-label="按时间筛选">
@@ -111,7 +111,7 @@ form button { color:white; background:var(--blue); border:0; padding:9px 19px }
         <label class="toggle" title="勾选后每次提问都不读取旧清单和历史，用于单轮对照实验"><input id="singleTurn" type="checkbox"> 单轮对照</label>
         <button id="reset">新对话</button>
       </div>
-      <div id="range">当前范围 · 关键词：无　来源：全部　时间：全部　模式：多轮</div>
+      <div id="range">左栏筛选 · 只影响列表展示，不改问答检索 · 关键词：无　来源：全部　时间：全部　对话：多轮</div>
       <div id="scope">当前清单 · 尚未列出新闻</div>
       <div id="thread" role="log">
         <div id="welcome">
@@ -148,8 +148,10 @@ const modes = {local:'本地材料', model:'模型回答', clarify:'等待澄清
 const ranges = {'1':'今天', '3':'近 3 天', '7':'近 7 天', '30':'近 30 天'};
 const updateLabels = {mock:'模拟更新', partial:'部分来源更新', failed:'采集失败'};
 let conversation, busy = false, allNews = [], lastSuccess = null;
+// 普通请求 20 秒超时；问答要等后端模型预算（DEEPSEEK_TIMEOUT_SECONDS 最大 120 秒）加检索与传输，单独放宽到 135 秒。
+const DEFAULT_TIMEOUT = 20000, CHAT_TIMEOUT = 135000;
 
-// 记住“上次成功更新”的时间（放在 sessionStorage，刷新页面后还能看到）。
+// 只在采集成功后记录“上次成功更新”时间（放在 sessionStorage，刷新页面后还能看到）。
 function rememberSuccess(date) {
   lastSuccess = date || new Date();
   try { sessionStorage.setItem('newschat_last_success', String(lastSuccess.getTime())); } catch (error) { /* 隐私模式忽略 */ }
@@ -177,8 +179,8 @@ function setStatus(text) {
   byId('status').textContent = text + (lastSuccess ? ' · 上次成功更新 ' + clock(lastSuccess) : '');
 }
 
-// 读取 JSON，提交时只向同源接口发送数据；超过 20 秒无响应按超时处理。
-async function request(path, data, timeout = 20000) {
+// 读取 JSON，提交时只向同源接口发送数据；普通请求默认 20 秒超时，问答传入更长的 CHAT_TIMEOUT。
+async function request(path, data, timeout = DEFAULT_TIMEOUT) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
@@ -189,7 +191,7 @@ async function request(path, data, timeout = 20000) {
     if (!response.ok) throw new Error('请求失败（' + response.status + '），请稍后重试。');
     return await response.json();
   } catch (error) {
-    if (error.name === 'AbortError') throw new Error('请求超时（20 秒），请检查本地服务后重试。');
+    if (error.name === 'AbortError') throw new Error('请求超时（' + Math.round(timeout / 1000) + ' 秒），请检查本地服务后重试。');
     throw error;
   } finally {
     clearTimeout(timer);
@@ -248,13 +250,13 @@ function filteredNews() {
   });
 }
 
-// 在问答区顶部显示当前筛选范围和对话模式，提醒用户这次问答基于哪些条件。
+// 在问答区顶部显示左栏筛选条件和对话模式；筛选只影响左侧列表，不会带入问答检索。
 function showRange() {
   const keyword = byId('filterQ').value.trim();
   const source = byId('filterSource').value;
   const days = byId('filterRange').value;
   const chatMode = byId('singleTurn').checked ? '单轮对照' : '多轮';
-  byId('range').textContent = '当前范围 · 关键词：' + (keyword || '无') + '　来源：' + (source || '全部') + '　时间：' + (days ? ranges[days] : '全部') + '　模式：' + chatMode;
+  byId('range').textContent = '左栏筛选 · 只影响列表展示，不改问答检索 · 关键词：' + (keyword || '无') + '　来源：' + (source || '全部') + '　时间：' + (days ? ranges[days] : '全部') + '　对话：' + chatMode;
 }
 
 // 画出左侧新闻卡片，并按接口返回顺序显示编号。
@@ -285,21 +287,21 @@ function renderList(items) {
   }
 }
 
-// 应用筛选并刷新列表、范围提示与状态栏。
+// 应用筛选并刷新列表、范围提示与状态栏；筛选只影响左侧列表，提问仍需点选或直接问。
 function applyFilters() {
   const items = filteredNews();
   renderList(items);
   showRange();
   if (!allNews.length) { setStatus('暂时没有新闻。'); return; }
-  setStatus('显示 ' + items.length + ' / ' + allNews.length + ' 条，点击新闻可选中材料（最多三篇）。');
+  const filtered = byId('filterQ').value.trim() || byId('filterSource').value || byId('filterRange').value;
+  setStatus('显示 ' + items.length + ' / ' + allNews.length + ' 条，点击新闻可选中材料（最多三篇）。' + (filtered ? '筛选只影响列表；要按这篇文章提问请点选后手动提交。' : ''));
 }
 
-// 读取新闻列表，成功后刷新来源选项和“上次成功更新”时间。
+// 读取新闻列表，成功后刷新来源选项；列表加载不写入“上次成功更新”，只有采集成功才更新。
 async function loadNews() {
   const {items} = await request('news');
   allNews = items;
   fillSources();
-  rememberSuccess();
   applyFilters();
 }
 
@@ -350,7 +352,7 @@ function ask(text, manual) {
     if (byId('singleTurn').checked) data.single_turn = true;
     const selected = document.querySelectorAll('#list [aria-pressed=true]');
     if (manual && selected.length) data.selected_ids = Array.from(selected, node => Number(node.dataset.id));
-    const result = await request('chat', data);
+    const result = await request('chat', data, CHAT_TIMEOUT);
     showAnswer(message, result);
     if (manual) input.value = '';
     selected.forEach(node => node.setAttribute('aria-pressed', 'false'));
@@ -393,7 +395,8 @@ byId('collect').onclick = () => run(async () => {
   }
   const backendTime = result.last_success ? new Date(result.last_success) : null;
   await loadNews();
-  if (backendTime && !Number.isNaN(backendTime.getTime())) rememberSuccess(backendTime);
+  // 采集成功（mock/real/partial）才更新“上次成功更新”：优先用后端可信时间，否则记为本次成功时间。
+  rememberSuccess(backendTime && !Number.isNaN(backendTime.getTime()) ? backendTime : new Date());
   setStatus(line + '。');
 });
 byId('reset').onclick = () => run(async () => {

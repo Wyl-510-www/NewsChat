@@ -1,5 +1,9 @@
-# 统计脚本的自检：用合成示例记录核对各项指标的分子分母。
+# 统计脚本与正式校验的自检：用合成示例核对指标、list_updated 判定与 --strict 完整性校验。
+import contextlib
+import csv
 import importlib.util
+import io
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -8,6 +12,42 @@ SPEC = importlib.util.spec_from_file_location("eval_score", ROOT / "eval" / "sco
 score = importlib.util.module_from_spec(SPEC)
 assert SPEC.loader is not None
 SPEC.loader.exec_module(score)
+
+FIELDS = [
+    "group", "type", "owner", "mode", "turn", "question", "expect", "expected_ids", "ref_ids", "ref_links",
+    "display_ids", "list_updated", "actual_mode", "answer", "answer_ok", "citation_ok", "citation_total",
+    "elapsed_ms", "fallback", "fail_reason", "note",
+]
+
+
+def make_official_rows() -> list[dict[str, str]]:
+    """构造单轮/多轮各 15 组、每组 3 轮、全部答对的正式记录。"""
+    rows: list[dict[str, str]] = []
+    for mode in ("single", "multi"):
+        for index in range(1, 16):
+            group = f"{index:02d}"
+            base = {key: "" for key in FIELDS}
+            rows.append({
+                **base, "group": group, "type": "基础查询", "owner": "C", "mode": mode, "turn": "1",
+                "question": f"列出第 {index} 组新闻", "expect": "list", "expected_ids": "83;41;72",
+                "display_ids": "83;41;72", "list_updated": "是", "actual_mode": "local",
+                "answer": "示例回答", "answer_ok": "1", "elapsed_ms": "800", "fallback": "否",
+            })
+            rows.append({
+                **base, "group": group, "type": "基础查询", "owner": "C", "mode": mode, "turn": "2",
+                "question": "帮我总结第二条", "expect": "select", "expected_ids": "41", "ref_ids": "41",
+                "display_ids": "83;41;72", "list_updated": "否", "actual_mode": "local",
+                "answer": "示例回答", "answer_ok": "1", "citation_ok": "1", "citation_total": "1",
+                "elapsed_ms": "900", "fallback": "否",
+            })
+            rows.append({
+                **base, "group": group, "type": "基础查询", "owner": "C", "mode": mode, "turn": "3",
+                "question": "它和第一条有什么不同", "expect": "compare", "expected_ids": "41;83",
+                "ref_ids": "83;41", "display_ids": "83;41;72", "list_updated": "否", "actual_mode": "local",
+                "answer": "示例回答", "answer_ok": "1", "citation_ok": "2", "citation_total": "2",
+                "elapsed_ms": "1000", "fallback": "否",
+            })
+    return rows
 
 
 class EvalScoreTests(unittest.TestCase):
@@ -36,9 +76,68 @@ class EvalScoreTests(unittest.TestCase):
 
     def test_render_table(self) -> None:
         table = score.render(self.rows)
+        self.assertIn("调试统计", table)
         self.assertIn("检索命中率 Hit@3", table)
         self.assertIn("100.0%（2/2）", table)
         self.assertIn("0.0%（0/3）", table)
+
+    # 本轮没有替换清单（list_updated=否）时，即使旧清单含标准 ID 也不算命中。
+    def test_hit_requires_this_turn_list_updated(self) -> None:
+        rows = [dict(row) for row in self.rows]
+        for row in rows:
+            if row["group"] == "01" and row["turn"] == "1" and row["mode"] == "multi":
+                row["list_updated"] = "否"
+        self.assertEqual(score.summarize(rows, "multi")["hit3"], (1, 2))
+
+    # 正式校验：示例只有 01、13 两组，必须报出缺失组与缺失轮次；重复行也要报出。
+    def test_validate_flags_missing_and_duplicate(self) -> None:
+        errors = score.validate(self.rows)
+        self.assertTrue(any("缺第" in item for item in errors))
+        self.assertTrue(any("第 02 组" in item for item in errors))
+        duplicated = self.rows + [self.rows[0]]
+        self.assertTrue(any("重复记录" in item for item in score.validate(duplicated)))
+        # list 轮次的 list_updated 留空也要在正式校验里报出来。
+        blank = [dict(row) for row in self.rows]
+        blank[0]["list_updated"] = ""
+        self.assertTrue(any("list_updated" in item for item in score.validate(blank)))
+
+    # 15 组齐全时校验通过，整组完成率按 15 组作分母。
+    def test_official_full_groups(self) -> None:
+        rows = make_official_rows()
+        self.assertEqual(score.validate(rows), [])
+        summary = score.summarize(rows, "multi", official=True)
+        self.assertEqual(summary["full"], (15, 15))
+        self.assertEqual(summary["hit3"], (15, 15))
+        self.assertEqual(summary["answer"], (45, 45))
+        table = score.render(rows, official=True)
+        self.assertIn("正式汇总", table)
+        self.assertIn("100.0%（15/15）", table)
+
+        for row in rows:
+            if row["mode"] == "multi" and row["group"] == "02" and row["turn"] == "1":
+                row["answer_ok"] = "0"  # 让第 02 组多轮第 1 轮错
+        partial = score.summarize(rows, "multi", official=True)
+        self.assertEqual(partial["full"], (14, 15))
+
+    # 命令行：默认调试统计允许不完整；加 --strict 必须报错退出且不写结果；完整记录可正式汇总。
+    def test_cli_strict(self) -> None:
+        example = str(ROOT / "eval" / "example_records.csv")
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(score.main([example]), 0)
+            self.assertEqual(score.main(["--strict", example]), 2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "records.csv"
+            with path.open("w", encoding="utf-8", newline="") as fh:
+                writer = csv.DictWriter(fh, fieldnames=FIELDS)
+                writer.writeheader()
+                writer.writerows(make_official_rows())
+            out = Path(tmp) / "summary.md"
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(score.main(["--strict", str(path), "--out", str(out)]), 0)
+            body = out.read_text(encoding="utf-8")
+            self.assertIn("正式汇总", body)
+            self.assertIn("100.0%（45/45）", body)
 
 
 if __name__ == "__main__":
