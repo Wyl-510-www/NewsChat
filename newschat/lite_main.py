@@ -3,11 +3,12 @@ from datetime import date as CalendarDate
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI
+import httpx
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.core.contracts import ChatRequest, ChatResponse, News, ResetRequest, State
+from app.core.contracts import ChatRequest, ChatResponse, Collection, News, ResetRequest, State
 from app.services import data_service, llm, retrieval
 
 app = FastAPI(title="闻讯 NewsChat")
@@ -24,15 +25,32 @@ async def home() -> FileResponse:
 
 # 交由数据服务更新配置中的来源。
 @app.post("/api/collect")
-async def collect() -> dict:
-    return await data_service.collect()
+async def collect() -> Collection:
+    try:
+        report = Collection.model_validate(await data_service.collect())
+    except (OSError, httpx.RequestError):
+        return Collection(mode="failed", added=0, duplicates=0, sources=[],
+                          reason="采集连接失败或超时，请查看已有新闻。")
+    if report.sources:
+        successes = sum(item.ok for item in report.sources)
+        if successes < len(report.sources):
+            report.mode = "partial" if successes else "failed"
+    return report
+
+
+# 列表与聊天共享读取边界，读库失败与真实空列表分开处理。
+async def read_rows() -> list[News]:
+    try:
+        return await data_service.list_news()
+    except (OSError, httpx.RequestError) as exc:
+        raise HTTPException(503, "新闻数据暂不可用") from exc
 
 
 # 组合筛选，按 ID 查询也保留相同的列表结构。日期未知时不参与日期匹配。
 @app.get("/api/news")
 async def news(keyword: str = "", source: str = "", date: CalendarDate | None = None,
                id: int | None = None) -> dict[str, list[News]]:
-    rows = await data_service.list_news()
+    rows = await read_rows()
     query = keyword.strip().casefold()
     return {"items": [
         row for row in rows
@@ -48,19 +66,29 @@ async def news(keyword: str = "", source: str = "", date: CalendarDate | None = 
 async def chat(req: ChatRequest) -> ChatResponse:
     cid = req.conversation_id or uuid4()
     if req.single_turn:
-        state = State()
-    else:
-        if cid not in sessions:
-            cid = uuid4()
-            sessions[cid] = State()
-        state = sessions[cid]
-    selection = retrieval.resolve(req, state, await data_service.list_news())
+        return await respond(req, cid, State())
+    if cid not in sessions:
+        cid = uuid4()
+        sessions[cid] = State()
+    state = sessions[cid]
+    async with state.lock:
+        if sessions.get(cid) is not state:
+            raise HTTPException(409, "会话已重置，请使用新编号")
+        return await respond(req, cid, state)
+
+
+# 在同一会话内串行读取材料并更新状态，单轮调用的临时状态随请求释放。
+async def respond(req: ChatRequest, cid: UUID, state: State) -> ChatResponse:
+    rows = await read_rows()
+    selection = retrieval.resolve(req, state, rows)
     refs = selection.refs[:3]
     if refs:
         result = await llm.answer(req.message, refs, state.history.copy())
         if result.mode == "insufficient":
             return ChatResponse(**result.model_dump(), conversation_id=cid,
                                 references=[], display_ids=state.display_ids)
+        if selection.filters is not None:
+            state.filters = selection.filters
         state.selected_ids = [row.id for row in refs]
         if selection.replace_list:
             state.display_ids = state.selected_ids.copy()
