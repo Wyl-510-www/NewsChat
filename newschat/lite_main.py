@@ -1,9 +1,11 @@
 # 课程版入口，仅加载四个接口和独立页面，不启动上游任务。
+import os
 from datetime import date as CalendarDate
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import httpx
+from dotenv import dotenv_values
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -11,6 +13,15 @@ from fastapi.staticfiles import StaticFiles
 from app.core.contracts import ChatRequest, ChatResponse, Collection, News, ResetRequest, State
 from app.services import data_service, llm, retrieval
 
+# 仅加载课程目录的模型配置，保留终端显式设置的值（包括空密钥）。
+def load_model_settings(path: Path) -> None:
+    values = dotenv_values(path, interpolate=False, encoding="utf-8-sig")
+    for name in ("DEEPSEEK_API_KEY", "DEEPSEEK_MODEL", "DEEPSEEK_TIMEOUT_SECONDS"):
+        if values.get(name) is not None:
+            os.environ.setdefault(name, values[name])
+
+
+load_model_settings(Path(__file__).resolve().with_name(".env"))
 app = FastAPI(title="闻讯 NewsChat")
 WEB = Path(__file__).resolve().parent / "web"
 app.mount("/web", StaticFiles(directory=WEB), name="web")

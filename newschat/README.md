@@ -91,7 +91,7 @@ display_ids 记录上次列出的顺序，references 只表示本轮引用。mod
 
 - `GET /api/news?keyword=公交` 应返回 83、41。可以组合使用 keyword、source、date（YYYY-MM-DD）和 id，指定日期时排除未知时间。按 ID 查询也返回 items 列表。
 - 聊天请求可加 `"single_turn":true`。单轮模式忽略旧清单和历史，不改写其他轮次。多轮模式最多传递最近三轮有材料的问答及本轮三篇材料。
-- 默认无需密钥。需要调用模型时，在启动服务的终端中设置后端环境变量 DEEPSEEK_API_KEY。可用 DEEPSEEK_MODEL 指定模型，默认 deepseek-flash。配置名见 [.env.example](.env.example)，程序不会自动读取文件。请勿把密钥写入代码、前端或提交记录。
+- 默认无需密钥。需要调用模型时，在启动服务的终端中设置后端环境变量 DEEPSEEK_API_KEY。可用 DEEPSEEK_MODEL 指定模型，默认 deepseek-flash。配置名见 [.env.example](.env.example)，复制为同目录的 .env，填写后保存并重启即可自动读取。终端已有变量优先。请勿把密钥写入代码、前端或提交记录。
 - 启用后，提问、最近三轮问答和所选新闻的 ID、标题、来源及摘要会发往 [DeepSeek 聊天接口](https://api-docs.deepseek.com/zh-cn/)，可能产生费用。只使用可提交给该服务的材料。
 - 缺密钥、请求超时、接口错误、空回答或引用不匹配时，返回 local 和 fallback_reason。链接来自本地新闻记录。引用编号通过检查只说明编号与材料一致，仍需人工核对回答内容。
 - D 可先无密钥完成三问，再在单独窗口测试清空。真实联调时需使用 C 提供的真实材料，检查 model 模式、引用与原文。当前服务只用于本机单进程演示。
