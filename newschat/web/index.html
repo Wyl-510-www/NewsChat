@@ -1,4 +1,4 @@
-<!-- 闻讯课程版：浏览虚构样本，验证连续提问、引用、筛选和会话重置。 -->
+<!-- 闻讯课程版：浏览新闻、按条件筛选、连续追问、核对引用与切换单轮/多轮对照。 -->
 <!doctype html>
 <html lang="zh-CN">
 <head>
@@ -22,6 +22,8 @@ header small { margin-left:auto }
 .layout { display:grid; grid-template-columns:34% minmax(0,1fr); height:calc(100dvh - 114px); min-height:570px; gap:18px }
 section { display:flex; flex-direction:column; background:white; border:1px solid var(--line); border-radius:18px; overflow:hidden; box-shadow:0 5px 16px #22334f05 }
 .bar { padding:16px 21px; border-bottom:1px solid var(--line); justify-content:space-between }
+.bar .toggle { display:flex; align-items:center; gap:5px; margin-left:auto; font-size:13px; color:var(--muted); cursor:pointer; user-select:none }
+.toggle input { width:15px; height:15px; margin:0; padding:0; flex:none; accent-color:var(--blue) }
 button, input, select { font:inherit; color:inherit }
 button { border:1px solid var(--line); border-radius:9px; background:white; font-size:14px; padding:6px 12px; cursor:pointer }
 button:hover:not(:disabled),button[aria-pressed=true] { background:var(--tint); border-color:#9ab6f3; color:var(--blue) }
@@ -32,7 +34,7 @@ button:disabled { opacity:.55; cursor:wait }
 #list, #thread { overflow:auto; flex:1; min-height:0; padding:0 21px }
 #list button { width:100%; display:block; margin:12px 0; padding:14px; text-align:left }
 #list button.hit { border-color:var(--blue); box-shadow:0 0 0 2px #9ab6f3 }
-#list .summary { padding:12px 0; }
+#list .summary { padding:12px 0 }
 .meta { justify-content:space-between }
 .meta span, .mode { color:var(--blue); background:var(--tint); font-size:12px; padding:2px 8px; border-radius:6px }
 strong { display:block; margin:6px 0 3px; font-size:16px }
@@ -104,8 +106,12 @@ form button { color:white; background:var(--blue); border:0; padding:9px 19px }
       <div class="status" role="status" id="status">正在加载新闻…</div>
     </section>
     <section aria-label="问答">
-      <div class="bar"><h2>新闻问答</h2><button id="reset">新对话</button></div>
-      <div id="range">当前范围 · 关键词：无　来源：全部　时间：全部</div>
+      <div class="bar">
+        <h2>新闻问答</h2>
+        <label class="toggle" title="勾选后每次提问都不读取旧清单和历史，用于单轮对照实验"><input id="singleTurn" type="checkbox"> 单轮对照</label>
+        <button id="reset">新对话</button>
+      </div>
+      <div id="range">当前范围 · 关键词：无　来源：全部　时间：全部　模式：多轮</div>
       <div id="scope">当前清单 · 尚未列出新闻</div>
       <div id="thread" role="log">
         <div id="welcome">
@@ -140,7 +146,18 @@ const byId = id => document.getElementById(id);
 const thread = byId('thread'), welcome = byId('welcome'), input = byId('message');
 const modes = {local:'本地材料', model:'模型回答', clarify:'等待澄清', insufficient:'证据不足'};
 const ranges = {'1':'今天', '3':'近 3 天', '7':'近 7 天', '30':'近 30 天'};
+const updateLabels = {mock:'模拟更新', partial:'部分来源更新', failed:'采集失败'};
 let conversation, busy = false, allNews = [], lastSuccess = null;
+
+// 记住“上次成功更新”的时间（放在 sessionStorage，刷新页面后还能看到）。
+function rememberSuccess(date) {
+  lastSuccess = date || new Date();
+  try { sessionStorage.setItem('newschat_last_success', String(lastSuccess.getTime())); } catch (error) { /* 隐私模式忽略 */ }
+}
+try {
+  const savedTime = Number(sessionStorage.getItem('newschat_last_success'));
+  if (savedTime) lastSuccess = new Date(savedTime);
+} catch (error) { /* 隐私模式忽略 */ }
 
 // 将接口文本按纯文本插入，避免新闻或回答被当成网页代码执行。
 function element(tag, text, style = '') {
@@ -168,6 +185,7 @@ async function request(path, data, timeout = 20000) {
     const response = await fetch('/api/' + path, data === undefined
       ? {signal: controller.signal}
       : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data), signal: controller.signal});
+    if (response.status === 409) throw new Error('会话已在别处重置，请点击“新对话”后重新提问。');
     if (!response.ok) throw new Error('请求失败（' + response.status + '），请稍后重试。');
     return await response.json();
   } catch (error) {
@@ -230,12 +248,13 @@ function filteredNews() {
   });
 }
 
-// 在问答区顶部显示当前筛选范围，提醒用户这次问答基于哪些条件。
+// 在问答区顶部显示当前筛选范围和对话模式，提醒用户这次问答基于哪些条件。
 function showRange() {
   const keyword = byId('filterQ').value.trim();
   const source = byId('filterSource').value;
   const days = byId('filterRange').value;
-  byId('range').textContent = '当前范围 · 关键词：' + (keyword || '无') + '　来源：' + (source || '全部') + '　时间：' + (days ? ranges[days] : '全部');
+  const chatMode = byId('singleTurn').checked ? '单轮对照' : '多轮';
+  byId('range').textContent = '当前范围 · 关键词：' + (keyword || '无') + '　来源：' + (source || '全部') + '　时间：' + (days ? ranges[days] : '全部') + '　模式：' + chatMode;
 }
 
 // 画出左侧新闻卡片，并按接口返回顺序显示编号。
@@ -280,7 +299,7 @@ async function loadNews() {
   const {items} = await request('news');
   allNews = items;
   fillSources();
-  lastSuccess = new Date();
+  rememberSuccess();
   applyFilters();
 }
 
@@ -319,7 +338,7 @@ function showAnswer(message, result) {
   thread.scrollTop = thread.scrollHeight;
 }
 
-// 快捷问题直接演示指代流程，手动提交时才附加选文。
+// 快捷问题直接演示指代流程，手动提交时才附加选文；勾选“单轮对照”时不读取旧清单与历史。
 function ask(text, manual) {
   const message = text.trim();
   if (!message) {
@@ -328,6 +347,7 @@ function ask(text, manual) {
   }
   run(async () => {
     const data = {message, conversation_id:conversation};
+    if (byId('singleTurn').checked) data.single_turn = true;
     const selected = document.querySelectorAll('#list [aria-pressed=true]');
     if (manual && selected.length) data.selected_ids = Array.from(selected, node => Number(node.dataset.id));
     const result = await request('chat', data);
@@ -341,19 +361,40 @@ function ask(text, manual) {
 byId('filterQ').oninput = () => applyFilters();
 byId('filterSource').onchange = () => applyFilters();
 byId('filterRange').onchange = () => applyFilters();
+// 切换单轮/多轮时刷新范围提示，并清空当前对话，避免两种模式的上下文混在一起。
+byId('singleTurn').onchange = () => {
+  showRange();
+  if (conversation) byId('reset').click();
+};
 document.querySelector('form').onsubmit = event => { event.preventDefault(); ask(input.value, true); };
 document.querySelectorAll('.quick button').forEach(button => button.onclick = () => ask(button.textContent, false));
 byId('collect').onclick = () => run(async () => {
+  let result;
   try {
-    const result = await request('collect', {});
-    await loadNews();
-    const failed = (result.sources || []).filter(item => item && (item.ok === false || item.error));
-    const base = (result.mode === 'mock' ? '模拟更新' : '更新完成') + ' · 新增 ' + result.added + ' 篇，重复 ' + result.duplicates + ' 篇' + (failed.length ? '，' + failed.length + ' 个来源失败' : '');
-    setStatus(base + '。');
+    result = await request('collect', {});
   } catch (error) {
     setStatus('更新失败：' + (error.message || '请稍后重试') + (lastSuccess ? '，保留上次成功的内容。' : ''));
     throw error;
   }
+  const sources = Array.isArray(result.sources) ? result.sources.filter(Boolean) : [];
+  const failed = sources.filter(item => item.ok === false);
+  let line = (updateLabels[result.mode] || '更新完成') + ' · 新增 ' + (result.added || 0) + ' 篇，重复 ' + (result.duplicates || 0) + ' 篇';
+  if (failed.length) {
+    line += '；' + failed.length + ' 个来源失败：' + failed.map(item => {
+      const name = item.source || item.name || '未知来源';
+      const reason = item.reason || item.error || '未知原因';
+      return name + '（' + reason + '）';
+    }).join('、');
+  }
+  if (result.reason) line += '；' + result.reason;
+  if (result.mode === 'failed') {
+    setStatus(line + (lastSuccess ? '，保留上次成功的内容。' : ''));
+    return;
+  }
+  const backendTime = result.last_success ? new Date(result.last_success) : null;
+  await loadNews();
+  if (backendTime && !Number.isNaN(backendTime.getTime())) rememberSuccess(backendTime);
+  setStatus(line + '。');
 });
 byId('reset').onclick = () => run(async () => {
   const result = await request('chat/reset', {conversation_id:conversation});

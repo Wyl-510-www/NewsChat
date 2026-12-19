@@ -1,0 +1,59 @@
+# 评测记录与统计（D 维护）
+
+本目录放对照实验的记录表和统计脚本。**正式题集在版本冻结后才发给各位执行人，不提前提交到仓库**，避免开发调试照着题目写死答案。这里只放格式与工具。
+
+## 人员与轮次
+
+| 执行人 | 组号 | 重点场景 | 两种模式合计 |
+|---|---|---|---|
+| C | 01–04 | 基础查询、序号追问 | 24 轮 |
+| E | 05–08 | 指代、比较、条件修改 | 24 轮 |
+| B | 09–12 | 条件继承、纠正与澄清 | 24 轮 |
+| D | 13–15 | 越界、缺少证据、恢复 | 18 轮 |
+
+每组三轮，**单轮与多轮各跑一次**（共 90 轮）：单轮 = 页面右上角勾选「单轮对照」；多轮 = 不勾选。同一批快照、同一模型配置、同一问题顺序；**每组开始前先点「新对话」清空会话**。
+
+## 怎么记
+
+1. 从 `records_template.csv` 复制一份到 `eval/records/<你的代号>.csv`（如 `eval/records/C.csv`）。
+2. 每问一轮记一行；**缺失、超时、失败的行也要保留**，在 `note` 里写明原因。
+3. 跑完后执行 `python eval/score.py eval/records/*.csv --out eval/summary.md` 得到汇总表（D 最后汇总用）。
+4. `eval/example_records.csv` 只是格式示例（两条虚构样本的合成数据），**不是真实成绩**。
+
+## 字段说明
+
+| 列 | 填什么 |
+|---|---|
+| `group` | 组号，两位数，如 `01`、`13` |
+| `type` / `owner` | 场景类型与执行人，照题集填 |
+| `mode` | `single`（单轮）或 `multi`（多轮） |
+| `turn` | 第几轮，1–3 |
+| `question` | 用户原话，照抄，不改写 |
+| `expect` | 这一轮应执行的动作：`list`（列出/检索清单）、`select`（按序号或指代选文）、`compare`（比较两篇）、`clarify`（应澄清或拒答越界）、`insufficient`（应说明材料不足）、`answer`（基于已选直接回答） |
+| `expected_ids` | 标准新闻 ID，多个用 `;` 分隔；`clarify`/`insufficient` 留空 |
+| `ref_ids` | 页面实际引用的新闻 ID（回答下方「引用 [ID]」那几个），多个用 `;` |
+| `display_ids` | 接口返回的当前清单 ID（页面顶部「当前清单 · 1. ID …」），按展示顺序填 |
+| `answer_ok` | 人工判定：回答/澄清是否符合原文与提问，`1` 对、`0` 错 |
+| `citation_ok` / `citation_total` | 人工核查引用：实际支持对应陈述的引用数 / 核查的引用总数；没有引用则留空 |
+| `elapsed_ms` | 该轮从发送到回答的耗时（毫秒），可从浏览器开发者工具或自己计时 |
+| `fallback` | 是否回退本地材料：`是` / `否` |
+| `note` | 回退原因、报错、失败说明等 |
+
+## 指标定义（同任务单）
+
+- **检索命中率 Hit@3**：只看 `expect=list` 且填了 `expected_ids` 的轮次；`display_ids` 前三条里含任一标准 ID 即命中。
+- **指代准确率**：只看 `expect=select/compare` 且填了 `expected_ids` 的轮次；`ref_ids` 集合与 `expected_ids` 集合完全一致才算对。
+- **回答正确率**：`answer_ok` 为 `1` 的行数 ÷ 已判定行数。
+- **多轮任务完成率**：三轮 `answer_ok` 全为 `1` 的组数 ÷ 已记录的组数（两种模式分开报）。
+- **引用准确率**：Σ`citation_ok` ÷ Σ`citation_total`（只算 `citation_total>0` 的行）。
+- **平均耗时 / 回退轮次**：`elapsed_ms` 平均值；`fallback=是` 的行数。
+
+## 统计脚本
+
+```sh
+cd newschat
+python eval/score.py eval/example_records.csv
+python eval/score.py eval/records/*.csv --out eval/summary.md
+```
+
+只依赖标准库；Windows 下用虚拟环境的解释器执行即可（`.venv\Scripts\python eval/score.py ...`）。单测在 `checks/test_eval_score.py`，随 `python -m unittest discover -s checks -v` 一起跑。
