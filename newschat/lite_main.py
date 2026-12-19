@@ -28,9 +28,9 @@ async def home() -> FileResponse:
 async def collect() -> Collection:
     try:
         report = Collection.model_validate(await data_service.collect())
-    except (OSError, httpx.RequestError):
+    except (OSError, httpx.HTTPError):
         return Collection(mode="failed", added=0, duplicates=0, sources=[],
-                          reason="采集连接失败或超时，请查看已有新闻。")
+                          reason="采集服务异常或超时，请查看已有新闻。")
     if report.sources:
         successes = sum(item.ok for item in report.sources)
         if successes < len(report.sources):
@@ -42,7 +42,7 @@ async def collect() -> Collection:
 async def read_rows() -> list[News]:
     try:
         return await data_service.list_news()
-    except (OSError, httpx.RequestError) as exc:
+    except (OSError, httpx.HTTPError) as exc:
         raise HTTPException(503, "新闻数据暂不可用") from exc
 
 

@@ -39,6 +39,11 @@ class ApiTests(IsolatedAsyncioTestCase):
             self.assertEqual((await self.client.post("/api/collect")).json()["mode"], "failed")
             self.assertEqual(len((await self.client.get("/api/news")).json()["items"]), 3)
 
+        request = httpx.Request("GET", "https://example.org")
+        error = httpx.HTTPStatusError("不可用", request=request, response=httpx.Response(503))
+        with patch.object(data_service, "collect", side_effect=error):
+            self.assertEqual((await self.client.post("/api/collect")).json()["mode"], "failed")
+
     # 日期按原始发布时间匹配，详情仍使用同一列表结构。
     async def test_news(self) -> None:
         row = data_service.SAMPLES[1].model_copy(update={"published_at":"2026-01-02T09:00:00"})
