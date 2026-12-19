@@ -63,3 +63,7 @@ curl -i "$base/api/news?date=bad"
 curl -i "$base/api/chat" -H 'Content-Type: application/json' -d '{"message":" "}'
 curl -i "$base/api/chat/reset" -H 'Content-Type: application/json' -d '{"conversation_id":"bad"}'
 ```
+
+## 评测时判断清单更新
+
+POST /api/chat 的响应增加布尔字段 `list_updated`。服务端本轮执行清单替换时返回 true，即使新旧 ID 和顺序相同。沿用旧清单、澄清或未找到材料时返回 false。记录表分别填“是”和“否”。缺少该字段时先确认后端版本，不能根据 ID 是否变化推断。

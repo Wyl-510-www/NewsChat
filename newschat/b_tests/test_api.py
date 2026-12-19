@@ -79,3 +79,14 @@ class ApiTests(IsolatedAsyncioTestCase):
         with patch.object(retrieval, "resolve", return_value=selection):
             result = await self.ask("公交")
         self.assertEqual(sessions[UUID(result["conversation_id"])].filters, selection.filters)
+
+    # 连续检索可得到相同清单，只有真正替换清单时才记录更新。
+    async def test_list_updated(self) -> None:
+        first = await self.ask("列出三条新闻")
+        cid = first["conversation_id"]
+        self.assertTrue(first["list_updated"])
+        for question, updated in (("列出三条新闻", True), ("第二条说了什么", False),
+                                  ("第四条呢", False)):
+            result = await self.ask(question, conversation_id=cid)
+            self.assertEqual(result["display_ids"], first["display_ids"])
+            self.assertIs(result["list_updated"], updated)

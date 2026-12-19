@@ -105,7 +105,8 @@ async def respond(req: ChatRequest, cid: UUID, state: State) -> ChatResponse:
             state.display_ids = state.selected_ids.copy()
         state.history = (state.history + [(req.message, result.answer)])[-3:]
         return ChatResponse(**result.model_dump(), conversation_id=cid,
-                            references=refs, display_ids=state.display_ids)
+                            references=refs, display_ids=state.display_ids,
+                            list_updated=selection.replace_list)
     return ChatResponse(conversation_id=cid, references=[], display_ids=state.display_ids,
                         answer=selection.clarification or "材料不足，请换个问题或选中新闻。",
                         mode="clarify" if selection.clarification else "insufficient")

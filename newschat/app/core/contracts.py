@@ -91,3 +91,4 @@ class ChatResponse(Answer):
     conversation_id: UUID
     references: list[News]
     display_ids: list[int]
+    list_updated: bool = False
