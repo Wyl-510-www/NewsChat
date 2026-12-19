@@ -1,0 +1,17 @@
+{
+  "checked_at": "2026-12-19T15:10:15.445714Z",
+  "snapshot_version": "c-data-v1-20261219",
+  "first_import_added": 141,
+  "second_import_added": 0,
+  "ids_and_order_preserved": true,
+  "offline_news_and_chat": true,
+  "demo_ids": [
+    2,
+    39,
+    3
+  ],
+  "self_authored_smoke_rows": 24,
+  "multi_smoke_ids_correct": 12,
+  "multi_smoke_rows": 12,
+  "formal_evaluation": "待 D 发正式题集，未执行"
+}

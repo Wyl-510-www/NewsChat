@@ -1,0 +1,20 @@
+{
+  "checked_at": "2026-12-19T14:42:59.780380+00:00",
+  "live_interval_seconds": 1800,
+  "poll_seconds": 30,
+  "snapshot_scheduler_started": false,
+  "mock_scheduler_started": false,
+  "resume_after_restart": true,
+  "manual_and_automatic_share_lock": true,
+  "recheck_due_time_under_lock": true,
+  "tests": {
+    "existing": 19,
+    "data": 15,
+    "scheduler": 12,
+    "total_passed": 48,
+    "cli_import": 2
+  },
+  "timing_validation": "可控时钟：1799 秒跳过，1800 秒触发；未真实等待三十分钟",
+  "actual_lifespan_startup": "live 首次自动采集，无需点击；snapshot/mock 无任务",
+  "network_used_in_tests": false
+}

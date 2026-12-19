@@ -1,5 +1,9 @@
-# 课程版入口，仅加载四个接口和独立页面，不启动上游任务。
+# 课程版入口：加载接口和页面；仅在 live 模式启动轻量采集，不启动上游全流程。
+import asyncio
+import os
+from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import AsyncIterator
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI
@@ -8,8 +12,31 @@ from fastapi.staticfiles import StaticFiles
 
 from app.core.contracts import ChatRequest, ChatResponse, News, ResetRequest, State
 from app.services import data_service, llm, retrieval
+from app.services.collection_scheduler import CollectionScheduler
 
-app = FastAPI(title="闻讯 NewsChat")
+
+@asynccontextmanager
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+    """输入应用，按模式启动唯一采集循环；退出时停止新任务并等待当前采集完成。"""
+    application.state.collection_scheduler = None
+    application.state.collection_task = None
+    stop = asyncio.Event()
+    task: asyncio.Task[None] | None = None
+    if os.environ.get("NEWSCHAT_DATA_MODE", "live").lower() == "live":
+        service = await asyncio.to_thread(data_service.configured_service)
+        scheduler = CollectionScheduler(service)
+        task = asyncio.create_task(scheduler.run(stop), name="newschat-auto-collect")
+        application.state.collection_scheduler = scheduler
+        application.state.collection_task = task
+    try:
+        yield
+    finally:
+        stop.set()
+        if task is not None:
+            await task
+
+
+app = FastAPI(title="闻讯 NewsChat", lifespan=lifespan)
 WEB = Path(__file__).resolve().parent / "web"
 app.mount("/web", StaticFiles(directory=WEB), name="web")
 sessions: dict[UUID, State] = {}

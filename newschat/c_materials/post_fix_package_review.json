@@ -1,0 +1,16 @@
+{
+  "tests_passed": 48,
+  "runs": [
+    {
+      "suite": "checks",
+      "returncode": 0,
+      "output": "...................\n----------------------------------------------------------------------\nRan 19 tests in 0.159s\n\nOK\n"
+    },
+    {
+      "suite": "c_checks",
+      "returncode": 0,
+      "output": "........Executing <Task finished name='Task-7' coro=<ServiceTests.test_http_chat_uses_snapshot_ids_after_reorder() done, defined at C:\\Users\\wangjia\\Documents\\ChatGPT\\最优化\\tmp\\c-package-fixed-ma8u5a1a\\newschat\\c_checks\\test_data.py:225> result=None created at D:\\Anaconda3\\envs\\nanobot\\Lib\\asyncio\\runners.py:100> took 0.110 seconds\n.....................\n----------------------------------------------------------------------\nRan 29 tests in 4.147s\n\nOK\n"
+    }
+  ],
+  "environment": "同机已有 Python 3.11 依赖，独立解压目录"
+}

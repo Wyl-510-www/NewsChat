@@ -1,0 +1,5 @@
+# C 模块新增依赖；供 B 合入公共依赖清单前独立安装。
+-r requirements-lite.txt
+aiohttp>=3.12,<4
+beautifulsoup4>=4.13,<5
+lxml>=5.4,<7
