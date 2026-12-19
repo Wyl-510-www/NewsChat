@@ -224,7 +224,10 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_http_chat_uses_snapshot_ids_after_reorder(self) -> None:
         """通过 B 原有路由完成列出、第二条、比较，真实数据库顺序改变不影响旧会话。"""
-        self.store.save_batch("one", parse_feed(RSS, PEOPLE))
+        # B 的模型边界要求候选均有摘要；标题条目已在解析单测独立覆盖。
+        material = RSS.replace(b"<title>Title only</title>",
+                               b"<title>Third material</title><description>Third summary</description>")
+        self.store.save_batch("one", parse_feed(material, PEOPLE))
         self.store.export_snapshot(self.snapshot, "test-v1", [], [3, 1, 2])
         from lite_main import app, sessions
         sessions.clear()
@@ -232,6 +235,12 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
                                      "NEWSCHAT_SNAPSHOT_PATH": str(self.snapshot), "DEEPSEEK_API_KEY": ""}), TestClient(app) as client:
             news = client.get("/api/news").json()["items"]
             self.assertEqual([r["id"] for r in news], [3, 1, 2])
+            self.assertIsNotNone(news[0]["collected_at"])
+            self.assertEqual(news[2]["content"], "Body material")
+            filtered = client.get("/api/news", params={"source": "人民网", "keyword": "Third", "id": 3})
+            self.assertEqual([r["id"] for r in filtered.json()["items"]], [3])
+            detail = client.get("/api/news", params={"id": 2}).json()["items"]
+            self.assertEqual(detail[0]["content"], "Body material")
             first = client.post("/api/chat", json={"message": "列出三条新闻"}).json()
             cid = first["conversation_id"]
             second = client.post("/api/chat", json={"message": "第二条说了什么", "conversation_id": cid}).json()

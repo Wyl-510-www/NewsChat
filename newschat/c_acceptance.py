@@ -43,7 +43,8 @@ def main() -> None:
         with patch.dict(os.environ, env), patch("app.services.rss_collector.RSSCollector.fetch_all", side_effect=AssertionError("离线验收禁止网络")), TestClient(app) as client:
             assert client.get("/api/news").status_code == 200
             assert [row["id"] for row in client.get("/api/news").json()["items"]][:3] == order
-            assert client.post("/api/collect").json()["data_mode"] == "snapshot"
+            blocked = client.post("/api/collect").json()
+            assert blocked["mode"] == "failed" and "固定快照" in blocked["reason"]
             for mode in ("single", "multi"):
                 for group, questions in enumerate(cases, 1):
                     sessions.clear()

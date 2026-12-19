@@ -1,4 +1,5 @@
 # 定义四个接口共用的数据结构，新闻 ID 与列表序号分开保存。
+from asyncio import Lock
 from dataclasses import dataclass, field
 from typing import Literal
 from uuid import UUID
@@ -14,6 +15,26 @@ class News(BaseModel):
     url: str
     summary: str
     published_at: str | None = None
+    content: str | None = None
+    collected_at: str | None = None
+
+
+# 由 C 汇总各来源，失败原因只填脱敏短语。
+class SourceResult(BaseModel):
+    source: str
+    ok: bool
+    added: int = Field(default=0, ge=0)
+    duplicates: int = Field(default=0, ge=0)
+    reason: str | None = None
+
+
+# 采集统计只描述本次操作，不改变已有新闻。
+class Collection(BaseModel):
+    mode: str
+    added: int = Field(ge=0)
+    duplicates: int = Field(ge=0)
+    sources: list[SourceResult]
+    reason: str | None = None
 
 
 # 聊天请求可指定文章，缺省时由检索服务判断。
@@ -21,12 +42,22 @@ class ChatRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     message: str = Field(min_length=1, max_length=2000)
     conversation_id: UUID | None = None
+    single_turn: bool = False
     selected_ids: list[int] = Field(default_factory=list, max_length=3)
 
 
 # 仅清空请求中指定的会话。
 class ResetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     conversation_id: UUID | None = None
+
+
+# E 可返回完整筛选快照，空对象表示清空条件。
+@dataclass(frozen=True)
+class Filters:
+    topic: str = ""
+    source: str = ""
+    date: str = ""
 
 
 # 保存当前清单、选文和最近三轮问答。
@@ -34,6 +65,8 @@ class ResetRequest(BaseModel):
 class State:
     display_ids: list[int] = field(default_factory=list)
     selected_ids: list[int] = field(default_factory=list)
+    filters: Filters = field(default_factory=Filters)
+    lock: Lock = field(default_factory=Lock, repr=False, compare=False)
     history: list[tuple[str, str]] = field(default_factory=list)
 
 
@@ -43,11 +76,13 @@ class Selection:
     refs: list[News] = field(default_factory=list)
     clarification: str = ""
     replace_list: bool = False
+    filters: Filters | None = None
 
 
 # 回答服务返回正文和运行模式。
 class Answer(BaseModel):
     answer: str
+    fallback_reason: str | None = None
     mode: Literal["local", "model", "clarify", "insufficient"]
 
 
@@ -56,3 +91,4 @@ class ChatResponse(Answer):
     conversation_id: UUID
     references: list[News]
     display_ids: list[int]
+    list_updated: bool = False

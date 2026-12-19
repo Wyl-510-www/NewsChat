@@ -1,6 +1,6 @@
 # C 数据模块：运行、验收与交接
 
-实际代码在小组仓库的 `newschat/`，当前本地分支 `codex/c-data`，基于小组 main 提交 `643f532c54fbb05e6c62b97b64cc0b22d8915b77`。尚未推送或合并。旧目录 `output/newschat-c/` 只保留前期设计，不是本次运行目录。
+实际代码在小组仓库的 `newschat/`，提交分支为 `feat/c-data`。初始基于 main 的 `643f532`，提交前已同步包含 B 后端更新的 `abc79f7`，保留 B 的接口和模型逻辑，并接入 C 的调度生命周期。提交状态以 GitHub 分支与 PR 为准。旧目录 `output/newschat-c/` 只保留前期设计，不是运行目录。
 
 ## 安装与启动
 
@@ -49,7 +49,7 @@ python -X utf8 c_data.py backup data/news-delivery.db
 - `await get_news(id)`：完整详情或 None。
 - `DataService.export_snapshot(...)` / `NewsStore.import_snapshot(...)`：快照操作。
 
-数据库沿用上游基础字段名；对外映射 `publish_date → published_at`。`DataNews` 继承公共 `News` 增加 `content/crawled_at/content_status`，不修改共享 contracts。详见 `C_HANDOFF.md` 的 B 接入事项。
+数据库沿用上游基础字段名；对外映射 `publish_date → published_at`、`crawled_at → collected_at`。同步 B 的公共 News 后，正文和采集时间已能通过 API 返回，`GET /api/news` 支持 B 约定的 `keyword/source/date/id` 查询。内部 `crawled_at/content_status` 仍可从 C 数据函数获取，不修改 B 的共享 contracts。详见 `C_HANDOFF.md`。
 
 ## 三种模式和配置
 

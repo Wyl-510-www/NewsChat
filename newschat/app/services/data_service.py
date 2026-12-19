@@ -41,7 +41,8 @@ def as_news(row: dict[str, Any]) -> DataNews:
     """输入数据库行，映射 publish_date 到公共 published_at，不改变 ID 或时间语义。"""
     return DataNews(id=row["id"], title=row["title"], source=row["source"], url=row["url"],
                     summary=row["summary"], published_at=row["publish_date"],
-                    content=row["content"], crawled_at=row["crawled_at"], content_status=row["content_status"])
+                    content=row["content"], collected_at=row["crawled_at"],
+                    crawled_at=row["crawled_at"], content_status=row["content_status"])
 
 
 class DataService:

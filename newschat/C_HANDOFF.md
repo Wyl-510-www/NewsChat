@@ -17,10 +17,10 @@
 公共 contracts、模型和依赖仍由 B 维护，本次没有修改。用户追加要求实现定时采集，因此已修改入口的 lifespan；B 合并时保留自己已有的其他入口改动。
 
 1. 将 `requirements-c.txt` 的三项新增依赖并入公共依赖清单；标准库 sqlite3 不需额外下载数据库，也不依赖 aiosqlite。
-2. 目前 API 声明返回基础 `News`，FastAPI 会过滤子类新增字段。因此数据库和数据函数已有完整正文，但网页 `/api/news` 仍只返回基础字段。请在公共 `News` 中添加可选的 `content: str = ''`、`crawled_at: str | None = None`、`content_status: str | None = None`，再由 D 按需显示。
-3. `GET /api/news` 如需关键词、来源、时间和 ID 筛选，请把路由参数传给 `list_news`；详情可调用 `await get_news(news_id)`，不存在时返回 404。函数已可用，C 未越权新增共享路由。
+2. 提交前已同步 B 的公共 News；C 已映射 `content` 和 `collected_at`，API 可返回正文和采集时间。内部 `content_status/crawled_at` 不在 B 的公开类型里，若需前端展示状态，再由 B 统一扩展。C 未修改公共 contracts。
+3. 提交前已保留 B 的 `GET /api/news?keyword=...&source=...&date=...&id=...` 筛选；按 ID 详情沿用 B 的 `?id=39` 列表结构，不要求另建 REST 路由。C 的 `await get_news(news_id)` 仍可供内部使用。
 4. 入口现已统一接入每 30 分钟自动采集，不要重复注册第二个循环。完成时间持久化，手动/自动共用互斥；评测/演示设置 snapshot，后台不创建采集任务。不要启动上游重型 pipeline。
-5. C 已按 source 输出错误与 last_success，现有页面可识别 real/partial/failed；快照冻结时明确失败原因，不更新时间。
+5. C 函数按 source 输出错误与 last_success，现有页面可识别 real/partial/failed；快照冻结时明确失败原因，不更新时间。B 的 Collection 当前会过滤 last_success 等额外字段，如需跨页面恢复服务端最近成功时间，请由 B 增加可选字段。
 
 ## E 核查
 
@@ -38,4 +38,4 @@
 
 ## 验收状态
 
-详见 `c_materials/manifest.json`、`acceptance.json`、`data_audit.csv` 和 `collection_history.json`。当前已完成真实采集、SQLite、快照、独立测试和自拟联调；正式题集评测、B 公共接口扩展和全组 PPT 合并为协作交接事项。
+详见 `c_materials/manifest.json`、`acceptance.json`、`data_audit.csv` 和 `collection_history.json`。当前已完成真实采集、SQLite、快照、独立测试和自拟联调，并同步 B 的公共后端接口；正式题集评测、可选元数据扩展和全组 PPT 合并仍为协作交接事项。提交前复测见 `c_materials/提交前联调复测.md`。
