@@ -45,6 +45,8 @@ class PageTests(unittest.TestCase):
             "左栏筛选",
             "只影响列表展示",
             "不改问答检索",
+            "已取消选择",
+            "被左栏筛选隐藏",
         ):
             self.assertIn(label, self.html)
 

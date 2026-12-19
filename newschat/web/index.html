@@ -147,7 +147,7 @@ const thread = byId('thread'), welcome = byId('welcome'), input = byId('message'
 const modes = {local:'本地材料', model:'模型回答', clarify:'等待澄清', insufficient:'证据不足'};
 const ranges = {'1':'今天', '3':'近 3 天', '7':'近 7 天', '30':'近 30 天'};
 const updateLabels = {mock:'模拟更新', partial:'部分来源更新', failed:'采集失败'};
-let conversation, busy = false, allNews = [], lastSuccess = null;
+let conversation, busy = false, allNews = [], lastSuccess = null, selectedIds = [];
 // 普通请求 20 秒超时；问答要等后端模型预算（DEEPSEEK_TIMEOUT_SECONDS 最大 120 秒）加检索与传输，单独放宽到 135 秒。
 const DEFAULT_TIMEOUT = 20000, CHAT_TIMEOUT = 135000;
 
@@ -177,6 +177,11 @@ function clock(date) {
 // 失败时补充“保留上次成功的内容”，前文已有句号就直接接下一句，避免出现“。，”。
 function keepTail(text) {
   return (/[。！？.!?]$/.test(text) ? '' : '，') + '保留上次成功的内容。';
+}
+
+// 选文状态放在 selectedIds 里并与卡片 aria-pressed 同步，列表重绘或筛选后不会静默丢失。
+function selectionStatus() {
+  return selectedIds.length ? '已选 ' + selectedIds.length + ' 篇，仅用于下一次手动提问。' : '点击新闻可选中材料，最多三篇。';
 }
 
 // 状态栏文案统一追加“上次成功更新”，采集失败时也能看到之前成功的时间。
@@ -276,19 +281,20 @@ function renderList(items) {
   }
   for (const row of items) {
     const card = element('button', '');
-    card.setAttribute('aria-pressed', 'false');
+    card.setAttribute('aria-pressed', String(selectedIds.includes(row.id)));
     card.dataset.id = row.id;
     const meta = element('div', row.source, 'meta');
     meta.append(element('span', 'ID ' + row.id));
     card.append(meta, element('strong', row.title), element('div', row.summary, 'summary'));
     card.onclick = () => {
-      const selected = card.matches('[aria-pressed=true]');
-      if (!selected && list.querySelectorAll('[aria-pressed=true]').length >= 3) {
+      const selected = selectedIds.includes(row.id);
+      if (!selected && selectedIds.length >= 3) {
         setStatus('一次最多选中三篇，请先取消一篇。');
         return;
       }
+      selectedIds = selected ? selectedIds.filter(id => id !== row.id) : selectedIds.concat(row.id);
       card.setAttribute('aria-pressed', String(!selected));
-      setStatus('已选 ' + list.querySelectorAll('[aria-pressed=true]').length + ' 篇，仅用于下一次手动提问。');
+      setStatus(selectionStatus());
     };
     list.append(card);
   }
@@ -297,11 +303,16 @@ function renderList(items) {
 // 应用筛选并刷新列表、范围提示与状态栏；筛选只影响左侧列表，提问仍需点选或直接问。
 function applyFilters() {
   const items = filteredNews();
+  const visible = new Set(items.map(row => row.id));
+  const dropped = selectedIds.filter(id => !visible.has(id));
+  selectedIds = selectedIds.filter(id => visible.has(id));
   renderList(items);
   showRange();
   if (!allNews.length) { setStatus('暂时没有新闻。'); return; }
   const filtered = byId('filterQ').value.trim() || byId('filterSource').value || byId('filterRange').value;
-  setStatus('显示 ' + items.length + ' / ' + allNews.length + ' 条，点击新闻可选中材料（最多三篇）。' + (filtered ? '筛选只影响列表；要按这篇文章提问请点选后手动提交。' : ''));
+  const notes = (selectedIds.length ? '已保留所选 ' + selectedIds.length + ' 篇。' : '')
+    + (dropped.length ? '原选中的 ID ' + dropped.join('、') + ' 已不在当前列表中，已取消选择。' : '');
+  setStatus('显示 ' + items.length + ' / ' + allNews.length + ' 条，点击新闻可选中材料（最多三篇）。' + notes + (filtered ? '筛选只影响列表；要按这篇文章提问请点选后手动提交。' : ''));
 }
 
 // 读取新闻列表，成功后刷新来源选项；列表加载不写入“上次成功更新”，只有采集成功才更新。
@@ -312,10 +323,16 @@ async function loadNews() {
   applyFilters();
 }
 
-// 点击引用时在左侧高亮对应新闻，方便核对原文与媒体。
+// 点击引用时在左侧高亮对应新闻，方便核对原文与媒体；被筛选隐藏或已被替换时给出提示。
 function highlightCard(id) {
   const card = byId('list').querySelector('[data-id="' + id + '"]');
-  if (!card) return;
+  if (!card) {
+    const exists = allNews.some(row => String(row.id) === String(id));
+    setStatus(exists
+      ? '引用的 ID ' + id + ' 被左栏筛选隐藏了，清空关键词/来源/时间筛选后就能看到。'
+      : '当前新闻列表中没有 ID ' + id + '，可能已被更新替换。');
+    return;
+  }
   card.classList.add('hit');
   if (card.scrollIntoView) card.scrollIntoView({block:'nearest'});
   setTimeout(() => card.classList.remove('hit'), 1400);
@@ -357,13 +374,15 @@ function ask(text, manual) {
   run(async () => {
     const data = {message, conversation_id:conversation};
     if (byId('singleTurn').checked) data.single_turn = true;
-    const selected = document.querySelectorAll('#list [aria-pressed=true]');
-    if (manual && selected.length) data.selected_ids = Array.from(selected, node => Number(node.dataset.id));
+    if (manual && selectedIds.length) data.selected_ids = selectedIds.slice();
     const result = await request('chat', data, CHAT_TIMEOUT);
     showAnswer(message, result);
-    if (manual) input.value = '';
-    selected.forEach(node => node.setAttribute('aria-pressed', 'false'));
-    setStatus('点击新闻可选中材料，最多三篇。');
+    if (manual) {
+      input.value = '';
+      selectedIds = [];
+      document.querySelectorAll('#list [aria-pressed=true]').forEach(node => node.setAttribute('aria-pressed', 'false'));
+    }
+    setStatus(selectionStatus());
   });
 }
 
@@ -413,6 +432,7 @@ byId('reset').onclick = () => run(async () => {
   input.value = '';
   thread.replaceChildren(welcome);
   byId('scope').textContent = '当前清单 · 尚未列出新闻';
+  selectedIds = [];
   document.querySelectorAll('#list button').forEach(node => node.setAttribute('aria-pressed', 'false'));
   setStatus('新对话已开始，选文已清空。');
 });

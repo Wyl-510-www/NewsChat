@@ -112,13 +112,36 @@ class EvalScoreTests(unittest.TestCase):
         self.assertTrue(any("expect「selec」" in item for item in errors))
         self.assertTrue(any("actual_mode「模型回答」" in item for item in errors))
 
-    # 调试统计的表头不能写 15 组（分母其实是已记录组数）；正式汇总才按 15 组。
+    # 调试统计的表头不能写 15 组（分母其实是已记录组数）；正式汇总才按 15 组；行名不能写成“多轮任务完成率”。
     def test_completion_label_matches_denominator(self) -> None:
         debug_table = score.render(self.rows)
         self.assertIn("已记录组数", debug_table)
         self.assertNotIn("三轮全对组数/15 组", debug_table)
         official_table = score.render(make_official_rows(), official=True)
         self.assertIn("三轮全对组数/15 组", official_table)
+        for table in (debug_table, official_table):
+            self.assertIn("| 任务完成率（", table)
+            self.assertNotIn("多轮任务完成率", table)
+
+    # answer_ok / fallback 填了无法识别的值、引用数或耗时不是非负数字、引用数大于总数，都要在正式校验里报出。
+    def test_validate_flags_unreadable_judgements_and_numbers(self) -> None:
+        rows = [dict(row) for row in make_official_rows()]
+        rows[0]["answer_ok"] = "待定"
+        rows[0]["fallback"] = "不确定"
+        rows[1]["citation_total"] = "两个"
+        rows[1]["citation_ok"] = "1"
+        rows[2]["citation_ok"] = "3"  # citation_total 为 2
+        rows[3]["elapsed_ms"] = "很快"
+        rows[4]["citation_ok"] = ""  # citation_total 为 1，应同时填写
+        errors = score.validate(rows)
+        self.assertTrue(any("answer_ok「待定」" in item for item in errors))
+        self.assertTrue(any("fallback「不确定」" in item for item in errors))
+        self.assertTrue(any("citation_total「两个」" in item for item in errors))
+        self.assertTrue(any("citation_ok 3 大于 citation_total 2" in item for item in errors))
+        self.assertTrue(any("elapsed_ms「很快」" in item for item in errors))
+        self.assertTrue(any("citation_ok 与 citation_total 应同时填写" in item for item in errors))
+        # 合法记录不应被误报。
+        self.assertEqual(score.validate(make_official_rows()), [])
 
     # 引用数填写异常时分子不应被算成负数。
     def test_citation_clamped(self) -> None:

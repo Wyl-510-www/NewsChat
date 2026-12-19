@@ -38,10 +38,10 @@
 | `list_updated` | **本轮是否真的替换了当前清单**：`是` / `否`。`list` 轮次的每行必填；旧清单没换新时填 `否`（此时即使旧清单里含标准 ID 也不算检索命中） |
 | `actual_mode` | 本轮实际运行模式，填英文值：`model`（模型回答）/ `local`（本地材料）/ `clarify`（等待澄清）/ `insufficient`（证据不足），照页面标签对应填写 |
 | `answer` | 回答正文，照抄（用于人工复核与失败案例分析） |
-| `answer_ok` | 人工判定：回答/澄清是否符合原文与提问，`1` 对、`0` 错 |
+| `answer_ok` | 人工判定：回答/澄清是否符合原文与提问，`1` 对、`0` 错（也可填 `是`/`否`）；留空表示未判定，填了其他值会在正式校验里报错 |
 | `citation_ok` / `citation_total` | 人工核查引用：实际支持对应陈述的引用数 / 核查的引用总数；没有引用则留空 |
 | `elapsed_ms` | 该轮从发送到回答的耗时（毫秒），可从浏览器开发者工具或自己计时 |
-| `fallback` | 是否回退本地材料：`是` / `否` |
+| `fallback` | 是否回退本地材料：`是` / `否`（或 `1` / `0`），填了其他值会在正式校验里报错 |
 | `fail_reason` | 该轮失败/回退原因（如模型请求超时、引用与材料不符、序号澄清、单轮无旧清单等），成功可留空 |
 | `note` | 其他备注（如演示环境、异常说明） |
 
@@ -50,7 +50,7 @@
 - **检索命中率 Hit@3**：只看 `expect=list` 且填了 `expected_ids` 的轮次；必须本轮 `list_updated=是`（确实换了新清单），且新 `display_ids` 前三条含任一标准 ID 才记命中；`list_updated=否` 或未填一律记未命中。
 - **指代准确率**：只看 `expect=select/compare` 且填了 `expected_ids` 的轮次；`ref_ids` 集合与 `expected_ids` 集合完全一致才算对。
 - **回答正确率**：`answer_ok` 为 `1` 的行数 ÷ 已判定行数。
-- **多轮任务完成率**：三轮 `answer_ok` 全为 `1` 的组数 ÷ 组数；`--strict` 正式汇总时固定按 15 组作分母，调试统计按已记录组数。
+- **任务完成率**（任务单称“多轮任务完成率”，表中因单轮/多轮两列并列，行名简写为“任务完成率”）：三轮 `answer_ok` 全为 `1` 的组数 ÷ 组数；`--strict` 正式汇总时固定按 15 组作分母，调试统计按已记录组数。
 - **引用准确率**：Σ`citation_ok` ÷ Σ`citation_total`（只算 `citation_total>0` 的行）。
 - **平均耗时 / 回退轮次**：`elapsed_ms` 平均值；`fallback=是` 的行数。
 
@@ -64,4 +64,4 @@ python eval/score.py eval/records/*.csv --strict --out eval/summary.md      # �
 ```
 
 只依赖标准库；Windows 下用虚拟环境的解释器执行即可（`.venv\Scripts\python eval/score.py ...`），通配路径 `eval/records/*.csv` 在 cmd/PowerShell 下脚本会自行展开。
-正式汇总前必须四份记录（C/E/B/D）齐全：单轮、多轮各 15 组、每组第 1/2/3 轮唯一，且 `mode`、`expect`、`actual_mode` 取值合法；缺行、重复或取值越界会被 `--strict` 拒绝（报「完整性问题」并退出）。单测在 `checks/test_eval_score.py`，随 `python -m unittest discover -s checks -v` 一起跑。
+正式汇总前必须四份记录（C/E/B/D）齐全：单轮、多轮各 15 组、每组第 1/2/3 轮唯一，`mode`、`expect`、`actual_mode` 取值合法，`answer_ok`/`fallback` 若填了须能识别，`citation_ok`/`citation_total`/`elapsed_ms` 若填了须为非负数字且 `citation_ok` 不大于 `citation_total`、两者同时填或同时空；缺行、重复或取值越界会被 `--strict` 拒绝（报「完整性问题」并退出）。单测在 `checks/test_eval_score.py`，随 `python -m unittest discover -s checks -v` 一起跑。

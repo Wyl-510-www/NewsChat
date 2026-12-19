@@ -106,14 +106,32 @@ def validate(rows: list[dict[str, str]]) -> list[str]:
     for row in rows:
         mode_value = row.get("mode", "").strip().lower()
         source = row.get("_file", "?")
+        where = f"{source} 组 {row.get('group', '') or '空'} 第 {row.get('turn', '') or '空'} 轮"
         if mode_value not in ("single", "multi"):
             errors.append(f"mode「{row.get('mode', '')}」不是 single/multi（{source}）")
         expect = row.get("expect", "").strip().lower()
         if expect not in ALLOWED_EXPECTS:
-            errors.append(f"expect「{row.get('expect', '')}」不在 {'、'.join(ALLOWED_EXPECTS)} 中（{source} 组 {row.get('group', '') or '空'} 第 {row.get('turn', '') or '空'} 轮）")
+            errors.append(f"expect「{row.get('expect', '')}」不在 {'、'.join(ALLOWED_EXPECTS)} 中（{where}）")
         actual = row.get("actual_mode", "").strip().lower()
         if actual and actual not in ALLOWED_ACTUAL_MODES:
-            errors.append(f"actual_mode「{row.get('actual_mode', '')}」不在 {'、'.join(ALLOWED_ACTUAL_MODES)} 中（{source} 组 {row.get('group', '') or '空'} 第 {row.get('turn', '') or '空'} 轮）")
+            errors.append(f"actual_mode「{row.get('actual_mode', '')}」不在 {'、'.join(ALLOWED_ACTUAL_MODES)} 中（{where}）")
+        # 人工判定列填了无法识别的值会被统计静默跳过，正式校验要报出来。
+        for column in ("answer_ok", "fallback"):
+            raw = row.get(column, "").strip()
+            if raw and parse_flag(raw) is None:
+                errors.append(f"{where} 的 {column}「{raw}」无法识别，请填 1/0 或 是/否")
+        numbers: dict[str, float | None] = {}
+        for column in ("citation_ok", "citation_total", "elapsed_ms"):
+            raw = row.get(column, "").strip()
+            value = parse_number(raw) if raw else None
+            numbers[column] = value
+            if raw and (value is None or value < 0):
+                errors.append(f"{where} 的 {column}「{raw}」不是非负数字")
+        ok_value, total_value = numbers["citation_ok"], numbers["citation_total"]
+        if (ok_value is None) != (total_value is None):
+            errors.append(f"{where} 的 citation_ok 与 citation_total 应同时填写或同时留空")
+        elif ok_value is not None and total_value is not None and ok_value > total_value:
+            errors.append(f"{where} 的 citation_ok {ok_value:g} 大于 citation_total {total_value:g}")
     for mode, label in MODES:
         chosen = [row for row in rows if row.get("mode", "").strip().lower() == mode]
         if not chosen:
@@ -250,7 +268,7 @@ def render(rows: list[dict[str, str]], official: bool = False) -> str:
         f"| 检索命中率 Hit@3 | {percent(summary['single']['hit3'])} | {percent(summary['multi']['hit3'])} |",
         f"| 指代准确率 | {percent(summary['single']['ref'])} | {percent(summary['multi']['ref'])} |",
         f"| 回答正确率 | {percent(summary['single']['answer'])} | {percent(summary['multi']['answer'])} |",
-        f"| 多轮任务完成率（三轮全对组数/{'15 组' if official else '已记录组数'}） | {percent(summary['single']['full'])} | {percent(summary['multi']['full'])} |",
+        f"| 任务完成率（三轮全对组数/{'15 组' if official else '已记录组数'}） | {percent(summary['single']['full'])} | {percent(summary['multi']['full'])} |",
         f"| 引用准确率 | {percent(summary['single']['citation'])} | {percent(summary['multi']['citation'])} |",
         f"| 平均耗时（ms） | {average(summary['single']['elapsed'])} | {average(summary['multi']['elapsed'])} |",
         f"| 回退轮次 | {summary['single']['fallback']} | {summary['multi']['fallback']} |",
