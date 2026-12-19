@@ -1,4 +1,4 @@
-<!-- 闻讯课程版：浏览虚构样本，验证连续提问、引用和会话重置。 -->
+<!-- 闻讯课程版：浏览新闻、按条件筛选、连续追问、核对引用与切换单轮/多轮对照。 -->
 <!doctype html>
 <html lang="zh-CN">
 <head>
@@ -22,18 +22,26 @@ header small { margin-left:auto }
 .layout { display:grid; grid-template-columns:34% minmax(0,1fr); height:calc(100dvh - 114px); min-height:570px; gap:18px }
 section { display:flex; flex-direction:column; background:white; border:1px solid var(--line); border-radius:18px; overflow:hidden; box-shadow:0 5px 16px #22334f05 }
 .bar { padding:16px 21px; border-bottom:1px solid var(--line); justify-content:space-between }
-button, input { font:inherit; color:inherit }
+.bar .toggle { display:flex; align-items:center; gap:5px; margin-left:auto; font-size:13px; color:var(--muted); cursor:pointer; user-select:none }
+.toggle input { width:15px; height:15px; margin:0; padding:0; flex:none; accent-color:var(--blue) }
+button, input, select { font:inherit; color:inherit }
 button { border:1px solid var(--line); border-radius:9px; background:white; font-size:14px; padding:6px 12px; cursor:pointer }
 button:hover:not(:disabled),button[aria-pressed=true] { background:var(--tint); border-color:#9ab6f3; color:var(--blue) }
 button:disabled { opacity:.55; cursor:wait }
+.filters { display:grid; grid-template-columns:minmax(0,1fr) 108px 96px; gap:7px; padding:12px 21px; border-bottom:1px solid var(--line) }
+.filters input, .filters select { width:100%; min-width:0; border:1px solid var(--line); border-radius:9px; padding:6px 9px; background:white; font-size:14px }
+.filters input:focus, .filters select:focus { outline:2px solid #9ab6f3; outline-offset:-2px; border-color:var(--blue) }
 #list, #thread { overflow:auto; flex:1; min-height:0; padding:0 21px }
 #list button { width:100%; display:block; margin:12px 0; padding:14px; text-align:left }
+#list button.hit { border-color:var(--blue); box-shadow:0 0 0 2px #9ab6f3 }
+#list .summary { padding:12px 0 }
 .meta { justify-content:space-between }
 .meta span, .mode { color:var(--blue); background:var(--tint); font-size:12px; padding:2px 8px; border-radius:6px }
 strong { display:block; margin:6px 0 3px; font-size:16px }
 .summary { color:var(--muted) }
 .status { padding:12px 21px; border-top:1px solid var(--line) }
-#scope { padding:9px 21px; color:var(--muted); background:#f7f9fd; font-size:13px }
+#range, #scope { padding:9px 21px 0; color:var(--blue); background:#f7f9fd; font-size:13px }
+#scope { padding:3px 21px 9px; color:var(--muted) }
 #thread { display:flex; flex-direction:column; gap:18px; padding-block:19px; overflow-wrap:anywhere }
 #welcome { text-align:center; margin:auto; padding:12px; color:var(--muted) }
 #welcome svg { width:88px }
@@ -41,6 +49,8 @@ h3 { font-size:22px; color:var(--ink); margin:6px 0 }
 .question { align-self:flex-end; max-width:90%; padding:9px 15px; border-radius:16px 16px 4px; background:var(--blue); color:white }
 .reply p { white-space:pre-wrap; margin:7px 0; line-height:1.85 }
 .reply small { display:block; margin:4px 0 }
+.reply small.ref { cursor:pointer }
+.reply small.ref:hover { color:var(--blue) }
 .reply a { color:var(--blue); text-decoration:none }
 .reply a:hover { text-decoration:underline }
 footer { padding:14px 21px 20px; border-top:1px solid var(--line) }
@@ -48,16 +58,19 @@ footer { padding:14px 21px 20px; border-top:1px solid var(--line) }
 .quick button { font-size:13px; border-radius:18px }
 form { border:1px solid #bac7db; padding:7px; border-radius:13px }
 form:focus-within { border-color:var(--blue) }
-input { flex:1; border:none; outline:none; min-width:0; padding:6px }
+form input { flex:1; border:none; outline:none; min-width:0; padding:6px }
 form button { color:white; background:var(--blue); border:0; padding:9px 19px }
 #error { color:#a6332c; font-size:14px }
 @media(max-width:780px) {
   header { height:68px }
   .layout { display:flex; flex-direction:column; height:auto; padding-bottom:14px; gap:12px }
+  .filters { grid-template-columns:1fr 1fr; padding:10px 12px }
+  .filters input { grid-column:1 / -1 }
   #list { display:flex; flex:auto; gap:10px; padding:0 12px }
   #list button { min-width:85%; margin:8px 0; padding:10px }
   .bar,footer { padding:12px }
   .status { padding:7px 12px }
+  #range, #scope { padding-inline:12px }
   #thread { flex:auto; min-height:220px; max-height:55dvh; padding:12px }
   .quick button { padding:4px 8px }
   header small { font-size:12px }
@@ -78,11 +91,27 @@ form button { color:white; background:var(--blue); border:0; padding:9px 19px }
   <div class="layout">
     <section aria-label="新闻列表">
       <div class="bar"><h2>新闻速览</h2><button id="collect">更新新闻</button></div>
+      <div class="filters" role="search" aria-label="左栏筛选（只影响列表展示，不改问答检索）">
+        <input id="filterQ" type="search" maxlength="60" placeholder="搜索标题或摘要" aria-label="搜索新闻">
+        <select id="filterSource" aria-label="按来源筛选"><option value="">全部来源</option></select>
+        <select id="filterRange" aria-label="按时间筛选">
+          <option value="">全部时间</option>
+          <option value="1">今天</option>
+          <option value="3">近 3 天</option>
+          <option value="7">近 7 天</option>
+          <option value="30">近 30 天</option>
+        </select>
+      </div>
       <div id="list"></div>
       <div class="status" role="status" id="status">正在加载新闻…</div>
     </section>
     <section aria-label="问答">
-      <div class="bar"><h2>新闻问答</h2><button id="reset">新对话</button></div>
+      <div class="bar">
+        <h2>新闻问答</h2>
+        <label class="toggle" title="勾选后每次提问都不读取旧清单和历史，用于单轮对照实验"><input id="singleTurn" type="checkbox"> 单轮对照</label>
+        <button id="reset">新对话</button>
+      </div>
+      <div id="range">左栏筛选 · 只影响列表展示，不改问答检索 · 关键词：无　来源：全部　时间：全部　对话：多轮</div>
       <div id="scope">当前清单 · 尚未列出新闻</div>
       <div id="thread" role="log">
         <div id="welcome">
@@ -116,7 +145,21 @@ form button { color:white; background:var(--blue); border:0; padding:9px 19px }
 const byId = id => document.getElementById(id);
 const thread = byId('thread'), welcome = byId('welcome'), input = byId('message');
 const modes = {local:'本地材料', model:'模型回答', clarify:'等待澄清', insufficient:'证据不足'};
-let conversation, busy = false;
+const ranges = {'1':'今天', '3':'近 3 天', '7':'近 7 天', '30':'近 30 天'};
+const updateLabels = {mock:'模拟更新', partial:'部分来源更新', failed:'采集失败'};
+let conversation, busy = false, allNews = [], lastSuccess = null, selectedIds = [];
+// 普通请求 20 秒超时；问答要等后端模型预算（DEEPSEEK_TIMEOUT_SECONDS 最大 120 秒）加检索与传输，单独放宽到 135 秒。
+const DEFAULT_TIMEOUT = 20000, CHAT_TIMEOUT = 135000;
+
+// 只在采集成功后记录“上次成功更新”时间（放在 sessionStorage，刷新页面后还能看到）。
+function rememberSuccess(date) {
+  lastSuccess = date || new Date();
+  try { sessionStorage.setItem('newschat_last_success', String(lastSuccess.getTime())); } catch (error) { /* 隐私模式忽略 */ }
+}
+try {
+  const savedTime = Number(sessionStorage.getItem('newschat_last_success'));
+  if (savedTime) lastSuccess = new Date(savedTime);
+} catch (error) { /* 隐私模式忽略 */ }
 
 // 将接口文本按纯文本插入，避免新闻或回答被当成网页代码执行。
 function element(tag, text, style = '') {
@@ -126,13 +169,45 @@ function element(tag, text, style = '') {
   return node;
 }
 
-// 读取 JSON，提交时只向同源接口发送数据。
-async function request(path, data) {
-  const response = await fetch('/api/' + path, data === undefined ? {} : {
-    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
-  });
-  if (!response.ok) throw new Error('请求失败（' + response.status + '），请稍后重试。');
-  return response.json();
+// 把时间显示成 HH:MM，用于“上次成功更新”。
+function clock(date) {
+  return [date.getHours(), date.getMinutes()].map(n => String(n).padStart(2, '0')).join(':');
+}
+
+// 失败时补充“保留上次成功的内容”，前文已有句号就直接接下一句，避免出现“。，”。
+function keepTail(text) {
+  return (/[。！？.!?]$/.test(text) ? '' : '，') + '保留上次成功的内容。';
+}
+
+// 选文状态放在 selectedIds 里并与卡片 aria-pressed 同步，列表重绘或筛选后不会静默丢失。
+function selectionStatus() {
+  return selectedIds.length ? '已选 ' + selectedIds.length + ' 篇，仅用于下一次手动提问。' : '点击新闻可选中材料，最多三篇。';
+}
+
+// 状态栏文案统一追加“上次成功更新”，采集失败时也能看到之前成功的时间。
+function setStatus(text) {
+  byId('status').textContent = text + (lastSuccess ? ' · 上次成功更新 ' + clock(lastSuccess) : '');
+}
+
+// 读取 JSON，提交时只向同源接口发送数据；普通请求默认 20 秒超时，问答传入更长的 CHAT_TIMEOUT。
+async function request(path, data, timeout = DEFAULT_TIMEOUT) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const response = await fetch('/api/' + path, data === undefined
+      ? {signal: controller.signal}
+      : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data), signal: controller.signal});
+    if (response.status === 409) throw new Error('会话已在别处重置，请点击“新对话”后重新提问。');
+    if (response.status === 422) throw new Error('请求参数未被后端接受（422），请检查输入；若刚切换“单轮对照”，请确认后端已合并最新接口。');
+    if (!response.ok) throw new Error('请求失败（' + response.status + '），请稍后重试。');
+    return await response.json();
+  } catch (error) {
+    if (error.name === 'AbortError') throw new Error('请求超时（' + Math.round(timeout / 1000) + ' 秒），请检查本地服务后重试。');
+    if (error.name === 'TypeError') throw new Error('无法连接本地服务，请确认后端已启动后重试。');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // 串行执行按钮操作，避免重复提交以及重置后旧回答重新出现。
@@ -140,41 +215,127 @@ async function run(action) {
   if (busy) return;
   busy = true;
   byId('error').textContent = '';
-  document.querySelectorAll('button, input').forEach(node => node.disabled = true);
+  document.querySelectorAll('button, input, select').forEach(node => node.disabled = true);
   try {
     await action();
   } catch (error) {
     byId('error').textContent = error.message || '连接失败，请检查本地服务。';
   } finally {
     busy = false;
-    document.querySelectorAll('button, input').forEach(node => node.disabled = false);
+    document.querySelectorAll('button, input, select').forEach(node => node.disabled = false);
   }
 }
 
-// 点击新闻切换下次提问的选文，刷新列表时清空勾选。
-async function loadNews() {
-  const {items} = await request('news');
+// 记录来源下拉选项，刷新后尽量保留当前选择。
+function fillSources() {
+  const select = byId('filterSource');
+  const current = select.value;
+  const names = [...new Set(allNews.map(row => row.source).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh'));
+  select.replaceChildren();
+  const all = element('option', '全部来源');
+  all.value = '';
+  select.append(all);
+  for (const name of names) {
+    const option = element('option', name);
+    option.value = name;
+    select.append(option);
+  }
+  select.value = names.includes(current) ? current : '';
+}
+
+// 按关键词、来源、时间三个条件过滤当前已加载的新闻（发布时间未知的条目不参与时间筛选）。
+function filteredNews() {
+  const keyword = byId('filterQ').value.trim().toLowerCase();
+  const source = byId('filterSource').value;
+  const days = Number(byId('filterRange').value || 0);
+  const since = new Date();
+  since.setHours(0, 0, 0, 0);
+  if (days) since.setDate(since.getDate() - (days - 1));
+  return allNews.filter(row => {
+    if (keyword && !(String(row.title) + ' ' + String(row.summary)).toLowerCase().includes(keyword)) return false;
+    if (source && row.source !== source) return false;
+    if (days) {
+      const time = row.published_at ? new Date(row.published_at) : null;
+      if (!time || Number.isNaN(time.getTime()) || time < since) return false;
+    }
+    return true;
+  });
+}
+
+// 在问答区顶部显示左栏筛选条件和对话模式；筛选只影响左侧列表，不会带入问答检索。
+function showRange() {
+  const keyword = byId('filterQ').value.trim();
+  const source = byId('filterSource').value;
+  const days = byId('filterRange').value;
+  const chatMode = byId('singleTurn').checked ? '单轮对照' : '多轮';
+  byId('range').textContent = '左栏筛选 · 只影响列表展示，不改问答检索 · 关键词：' + (keyword || '无') + '　来源：' + (source || '全部') + '　时间：' + (days ? ranges[days] : '全部') + '　对话：' + chatMode;
+}
+
+// 画出左侧新闻卡片，并按接口返回顺序显示编号。
+function renderList(items) {
   const list = byId('list');
   list.replaceChildren();
+  if (!items.length) {
+    list.append(element('p', allNews.length ? '没有符合当前筛选条件的新闻，试试放宽关键词、来源或时间。' : '暂时没有新闻。', 'summary'));
+    return;
+  }
   for (const row of items) {
     const card = element('button', '');
-    card.setAttribute('aria-pressed', 'false');
+    card.setAttribute('aria-pressed', String(selectedIds.includes(row.id)));
     card.dataset.id = row.id;
     const meta = element('div', row.source, 'meta');
     meta.append(element('span', 'ID ' + row.id));
     card.append(meta, element('strong', row.title), element('div', row.summary, 'summary'));
     card.onclick = () => {
-      const selected = card.matches('[aria-pressed=true]');
-      if (!selected && list.querySelectorAll('[aria-pressed=true]').length >= 3) {
-        byId('status').textContent = '一次最多选中三篇，请先取消一篇。';
+      const selected = selectedIds.includes(row.id);
+      if (!selected && selectedIds.length >= 3) {
+        setStatus('一次最多选中三篇，请先取消一篇。');
         return;
       }
+      selectedIds = selected ? selectedIds.filter(id => id !== row.id) : selectedIds.concat(row.id);
       card.setAttribute('aria-pressed', String(!selected));
-      byId('status').textContent = '已选 ' + list.querySelectorAll('[aria-pressed=true]').length + ' 篇，仅用于下一次手动提问。';
+      setStatus(selectionStatus());
     };
     list.append(card);
   }
-  byId('status').textContent = items.length ? '点击新闻可选中材料，最多三篇。' : '暂时没有新闻。';
+}
+
+// 应用筛选并刷新列表、范围提示与状态栏；筛选只影响左侧列表，提问仍需点选或直接问。
+function applyFilters() {
+  const items = filteredNews();
+  const visible = new Set(items.map(row => row.id));
+  const dropped = selectedIds.filter(id => !visible.has(id));
+  selectedIds = selectedIds.filter(id => visible.has(id));
+  renderList(items);
+  showRange();
+  if (!allNews.length) { setStatus('暂时没有新闻。'); return; }
+  const filtered = byId('filterQ').value.trim() || byId('filterSource').value || byId('filterRange').value;
+  const notes = (selectedIds.length ? '已保留所选 ' + selectedIds.length + ' 篇。' : '')
+    + (dropped.length ? '原选中的 ID ' + dropped.join('、') + ' 已不在当前列表中，已取消选择。' : '');
+  setStatus('显示 ' + items.length + ' / ' + allNews.length + ' 条，点击新闻可选中材料（最多三篇）。' + notes + (filtered ? '筛选只影响列表；要按这篇文章提问请点选后手动提交。' : ''));
+}
+
+// 读取新闻列表，成功后刷新来源选项；列表加载不写入“上次成功更新”，只有采集成功才更新。
+async function loadNews() {
+  const {items} = await request('news');
+  allNews = items;
+  fillSources();
+  applyFilters();
+}
+
+// 点击引用时在左侧高亮对应新闻，方便核对原文与媒体；被筛选隐藏或已被替换时给出提示。
+function highlightCard(id) {
+  const card = byId('list').querySelector('[data-id="' + id + '"]');
+  if (!card) {
+    const exists = allNews.some(row => String(row.id) === String(id));
+    setStatus(exists
+      ? '引用的 ID ' + id + ' 被左栏筛选隐藏了，清空关键词/来源/时间筛选后就能看到。'
+      : '当前新闻列表中没有 ID ' + id + '，可能已被更新替换。');
+    return;
+  }
+  card.classList.add('hit');
+  if (card.scrollIntoView) card.scrollIntoView({block:'nearest'});
+  setTimeout(() => card.classList.remove('hit'), 1400);
 }
 
 // 用后端返回的清单更新序号范围，单独列出本轮实际引用。
@@ -186,7 +347,8 @@ function showAnswer(message, result) {
   reply.append(element('span', modes[result.mode] || result.mode, 'mode'), element('p', result.answer));
   if (result.fallback_reason) reply.append(element('small', '回退原因：' + result.fallback_reason));
   for (const ref of result.references) {
-    const line = element('small', '引用 [' + ref.id + '] ' + ref.source + ' · ');
+    const line = element('small', '', 'ref');
+    line.append(document.createTextNode('引用 [' + ref.id + '] ' + ref.source + ' · '));
     const link = element('a', ref.title);
     if (/^https?:\/\//i.test(ref.url)) {
       link.href = ref.url;
@@ -194,34 +356,75 @@ function showAnswer(message, result) {
       link.rel = 'noopener noreferrer';
     }
     line.append(link);
+    line.title = '点击可在左侧定位这条新闻';
+    line.addEventListener('click', event => { if (event.target.tagName !== 'A') highlightCard(ref.id); });
     reply.append(line);
   }
   thread.append(element('div', message, 'question'), reply);
   thread.scrollTop = thread.scrollHeight;
 }
 
-// 快捷问题直接演示指代流程，手动提交时才附加选文。
+// 快捷问题直接演示指代流程，手动提交时才附加选文；勾选“单轮对照”时不读取旧清单与历史。
 function ask(text, manual) {
   const message = text.trim();
-  if (!message) return;
+  if (!message) {
+    if (manual) byId('error').textContent = '请输入问题后再发送。';
+    return;
+  }
   run(async () => {
     const data = {message, conversation_id:conversation};
-    const selected = document.querySelectorAll('#list [aria-pressed=true]');
-    if (manual && selected.length) data.selected_ids = Array.from(selected, node => Number(node.dataset.id));
-    const result = await request('chat', data);
+    if (byId('singleTurn').checked) data.single_turn = true;
+    if (manual && selectedIds.length) data.selected_ids = selectedIds.slice();
+    const result = await request('chat', data, CHAT_TIMEOUT);
     showAnswer(message, result);
-    if (manual) input.value = '';
-    selected.forEach(node => node.setAttribute('aria-pressed', 'false'));
-    byId('status').textContent = '点击新闻可选中材料，最多三篇。';
+    if (manual) {
+      input.value = '';
+      selectedIds = [];
+      document.querySelectorAll('#list [aria-pressed=true]').forEach(node => node.setAttribute('aria-pressed', 'false'));
+    }
+    setStatus(selectionStatus());
   });
 }
 
+byId('filterQ').oninput = () => applyFilters();
+byId('filterSource').onchange = () => applyFilters();
+byId('filterRange').onchange = () => applyFilters();
+// 切换单轮/多轮时刷新范围提示，并清空当前对话，避免两种模式的上下文混在一起。
+byId('singleTurn').onchange = () => {
+  showRange();
+  if (conversation) byId('reset').click();
+};
 document.querySelector('form').onsubmit = event => { event.preventDefault(); ask(input.value, true); };
 document.querySelectorAll('.quick button').forEach(button => button.onclick = () => ask(button.textContent, false));
 byId('collect').onclick = () => run(async () => {
-  const result = await request('collect', {});
+  let result;
+  try {
+    result = await request('collect', {});
+  } catch (error) {
+    const base = '更新失败：' + (error.message || '请稍后重试');
+    setStatus(base + (lastSuccess ? keepTail(base) : ''));
+    throw error;
+  }
+  const sources = Array.isArray(result.sources) ? result.sources.filter(Boolean) : [];
+  const failed = sources.filter(item => item.ok === false);
+  let line = (updateLabels[result.mode] || '更新完成') + ' · 新增 ' + (result.added || 0) + ' 篇，重复 ' + (result.duplicates || 0) + ' 篇';
+  if (failed.length) {
+    line += '；' + failed.length + ' 个来源失败：' + failed.map(item => {
+      const name = item.source || item.name || '未知来源';
+      const reason = item.reason || item.error || '未知原因';
+      return name + '（' + reason + '）';
+    }).join('、');
+  }
+  if (result.reason) line += '；' + result.reason;
+  if (result.mode === 'failed') {
+    setStatus(line + (lastSuccess ? keepTail(line) : ''));
+    return;
+  }
+  const backendTime = result.last_success ? new Date(result.last_success) : null;
   await loadNews();
-  byId('status').textContent = (result.mode === 'mock' ? '模拟更新' : '更新完成') + ' · 新增 ' + result.added + ' 篇，重复 ' + result.duplicates + ' 篇。';
+  // 采集成功（mock/real/partial）才更新“上次成功更新”：优先用后端可信时间，否则记为本次成功时间。
+  rememberSuccess(backendTime && !Number.isNaN(backendTime.getTime()) ? backendTime : new Date());
+  setStatus(line + '。');
 });
 byId('reset').onclick = () => run(async () => {
   const result = await request('chat/reset', {conversation_id:conversation});
@@ -229,8 +432,9 @@ byId('reset').onclick = () => run(async () => {
   input.value = '';
   thread.replaceChildren(welcome);
   byId('scope').textContent = '当前清单 · 尚未列出新闻';
+  selectedIds = [];
   document.querySelectorAll('#list button').forEach(node => node.setAttribute('aria-pressed', 'false'));
-  byId('status').textContent = '新对话已开始，选文已清空。';
+  setStatus('新对话已开始，选文已清空。');
 });
 run(loadNews);
 </script>
