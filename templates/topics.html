@@ -1,0 +1,158 @@
+{# 本文件渲染专题列表页，包括专题筛选、排序、分页和聚类概览卡片。 #}
+{% extends "base.html" %}
+{% block title %}专题 - {{ settings.APP_NAME }}{% endblock %}
+{% block head %}
+    <link rel="stylesheet" href="/static/css/pages/topics.css?version=v0.1.8.6">
+{% endblock %}
+
+{% block content %}
+<div class="app-container page-wrap">
+    <section class="topics-hero">
+        <div class="topics-hero-copy">
+            <div class="topics-kicker">Topic Radar</div>
+            <h1 class="page-title">专题雷达</h1>
+            <p class="hint">按更新时间追踪活跃专题，结合热度、时间和地区筛选，快速定位值得继续关注的事件脉络。</p>
+        </div>
+        <div class="topics-hero-panel" aria-label="专题概览">
+            <div class="topics-hero-metric">
+                <strong id="heroTotal">-</strong>
+                <span>匹配专题</span>
+            </div>
+            <div class="topics-hero-metric">
+                <strong id="heroLoaded">-</strong>
+                <span>当前展示</span>
+            </div>
+            <div class="topics-hero-metric">
+                <strong id="heroFilter">不限</strong>
+                <span>默认热度</span>
+            </div>
+        </div>
+    </section>
+
+    <div id="mobileTopicFilter" class="topics-filter-overlay">
+        <div class="topics-filter-panel">
+            <div class="topics-filter-head">
+                <h3>筛选选项</h3>
+                <button id="closeMobileFilter" class="topics-filter-close" type="button">&times;</button>
+            </div>
+            <div class="topics-filter-section">
+                <div class="topics-filter-label">时间范围</div>
+                <div id="mobileTimeOptions" class="topics-filter-grid"></div>
+                <div id="mobileDateRange" class="topics-date-range is-hidden">
+                    <input type="date" id="mobileStartDate">
+                    <span>-</span>
+                    <input type="date" id="mobileEndDate">
+                </div>
+            </div>
+            <div class="topics-filter-section">
+                <div class="topics-filter-label">地区筛选</div>
+                <div id="mobileRegionContainer" class="ms-container full-width"></div>
+            </div>
+            <div class="topics-filter-section">
+                <div class="topics-filter-label">最低热度</div>
+                <select id="mobileHeatSelect" class="topics-select">
+                    <option value="0">不限</option>
+                    <option value="10">10+</option>
+                    <option value="20">20+</option>
+                    <option value="30">30+</option>
+                    <option value="50">50+</option>
+                    <option value="100">100+</option>
+                </select>
+            </div>
+            <div class="topics-filter-section">
+                <div class="topics-filter-label">排序方式</div>
+                <div class="topics-segmented">
+                    <button class="topics-filter-btn" data-sort="updated" id="mobileSortUpdated" type="button">按更新</button>
+                    <button class="topics-filter-btn" data-sort="heat" id="mobileSortHeat" type="button">按热度</button>
+                </div>
+            </div>
+            <div class="topics-filter-actions">
+                <button id="resetMobileFilter" class="topics-ghost-btn" type="button">重置</button>
+                <button id="applyMobileFilter" class="topics-primary-btn" type="button">确认筛选</button>
+            </div>
+        </div>
+    </div>
+    <div id="topicCategoryTabs" class="category-tabs-container topics-category-tabs"></div>
+    <div class="topics-mobile-toolbar">
+        <div class="topics-search-group">
+            <input type="text" id="mobileSearchInput" placeholder="搜索专题 (支持语义)...">
+            <button id="mobileSearchBtn" type="button">搜索</button>
+        </div>
+        <button id="refreshMobileTopicsBtn" class="topics-icon-btn" type="button" title="刷新列表">刷新</button>
+        <button id="openMobileFilter" class="topics-more-btn" type="button">筛选</button>
+    </div>
+    <div class="topics-toolbar">
+        <div class="topics-segmented">
+            <button class="topics-filter-btn" data-sort="updated" id="desktopSortUpdated" type="button">按更新</button>
+            <button class="topics-filter-btn" data-sort="heat" id="desktopSortHeat" type="button">按热度</button>
+        </div>
+        <select id="desktopTimeSelect" class="topics-select"></select>
+        <div id="desktopDateRange" class="topics-date-range is-hidden">
+            <input type="date" id="desktopStartDate">
+            <input type="date" id="desktopEndDate">
+        </div>
+        <select id="desktopHeatSelect" class="topics-select">
+            <option value="0">不限</option>
+            <option value="10">10+</option>
+            <option value="20">20+</option>
+            <option value="30">30+</option>
+            <option value="50">50+</option>
+            <option value="100">100+</option>
+        </select>
+        <div class="topics-search-box">
+            <input type="text" id="desktopSearchInput" placeholder="搜索专题 (支持模糊搜索与语义搜索)...">
+        </div>
+        <button id="openDesktopFilter" class="topics-more-btn" type="button">更多筛选</button>
+        <button id="resetToolbarFilter" class="topics-ghost-btn" type="button">重置</button>
+        <button id="refreshTopicsBtn" class="topics-icon-btn" type="button">刷新</button>
+        <button id="addTopicBtn" class="topics-add-btn is-hidden">+ 手动创建专题</button>
+    </div>
+    <div id="desktopTopicFilter" class="desktop-drawer-overlay">
+        <div class="desktop-drawer-content">
+            <div class="drawer-header">
+                <h3>高级筛选</h3>
+                <button id="closeDesktopFilter" class="btn-icon" type="button">&times;</button>
+            </div>
+            <div class="drawer-body">
+                <div class="filter-section-drawer">
+                    <label>时间范围</label>
+                    <select id="drawerTimeSelect" class="topics-select admin-input-full"></select>
+                    <div id="drawerDateRange" class="topics-date-range drawer-date-range is-hidden">
+                        <input type="date" id="drawerStartDate">
+                        <input type="date" id="drawerEndDate">
+                    </div>
+                </div>
+                <div class="filter-section-drawer">
+                    <label>地区筛选</label>
+                    <div id="desktopRegionSelect" class="ms-container full-width"></div>
+                </div>
+                <div class="filter-section-drawer">
+                    <label>最低热度</label>
+                    <select id="drawerHeatSelect" class="topics-select admin-input-full">
+                        <option value="0">不限</option>
+                        <option value="10">10+</option>
+                        <option value="20">20+</option>
+                        <option value="30">30+</option>
+                        <option value="50">50+</option>
+                        <option value="100">100+</option>
+                    </select>
+                </div>
+            </div>
+            <div class="drawer-footer">
+                <button id="resetDesktopFilter" class="topics-ghost-btn" type="button">重置筛选</button>
+                <button id="applyDesktopFilter" class="topics-primary-btn" type="button">确认筛选</button>
+            </div>
+        </div>
+    </div>
+    <div id="loading" class="loading">加载中...</div>
+    <div id="empty" class="empty is-hidden">暂无专题。请等待全流程任务运行后自动生成。</div>
+    <div id="list" class="topic-list"></div>
+    <div id="loading-more" class="topics-feed-state is-hidden">正在加载更多数据...</div>
+    <div id="no-more-data" class="topics-feed-state muted is-hidden">没有更多数据了</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script id="page-data" type="application/json">{{ {"isAdmin": authed, "newsCategories": settings.NEWS_CATEGORIES, "uiDefaults": ui_defaults | default(settings.UI_DEFAULTS, true)} | tojson }}</script>
+<script src="/static/js/pages/topics.js?version=v0.1.8.7"></script>
+{% endblock %}

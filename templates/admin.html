@@ -1,0 +1,228 @@
+{# 本文件渲染管理后台，包括系统配置、新闻源健康度、日志和提示词管理。 #}
+{% extends "base.html" %}
+
+{% block title %}{{ settings.APP_NAME }} - 管理{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="/static/codemirror.min.css">
+<link rel="stylesheet" href="/static/css/pages/admin.css?version=v0.1.8.6">
+{% endblock %}
+
+{% block content %}
+<div class="app-container admin-wrap">
+    <div class="admin-card">
+        <div class="admin-title">配置管理</div>
+        {% if not authed %}
+        <div class="admin-row">
+            <input id="adminPassword" class="admin-input" type="password" placeholder="输入密码（.env 的 ADMIN_PASSWORD）">
+            <button id="adminLoginBtn" class="admin-btn primary">登录</button>
+        </div>
+        <div id="adminLoginStatus" class="admin-status"></div>
+        {% else %}
+        <div class="admin-row admin-row-right">
+            <button id="logoutBtn" class="admin-btn danger">退出登录</button>
+        </div>
+        <div class="admin-tabs">
+            <button id="tabConfigBtn" class="admin-tab active" data-tab="config">配置</button>
+            <button id="tabSourcesBtn" class="admin-tab" data-tab="sources">新闻源</button>
+            <button id="tabPromptsBtn" class="admin-tab" data-tab="prompts">提示词</button>
+            <button id="tabToolsBtn" class="admin-tab" data-tab="tools">工具</button>
+            <button id="tabLogsBtn" class="admin-tab" data-tab="logs">日志</button>
+        </div>
+        <div class="admin-panels">
+            <div id="panelConfig" class="admin-panel active">
+                <div class="admin-log-toolbar">
+                    <div class="admin-hint admin-hint-fluid">以表单方式维护系统配置，保存后服务将自动重启以应用新配置。</div>
+                    <button id="reloadConfigBtn" class="admin-btn">重新加载</button>
+                    <button id="toggleAdvancedConfigBtn" class="admin-btn">高级配置</button>
+                    <button id="saveConfigBtn" class="admin-btn primary">保存并重启</button>
+                </div>
+                <div id="configForm" class="config-form-grid"></div>
+                <div id="advancedConfigWrap" class="advanced-config-wrap is-hidden">
+                    <div class="admin-hint">高级配置区会与表单同步，使用 JSON 格式编辑暂未表单化的配置项。</div>
+                    <textarea id="configEditor" class="admin-textarea" spellcheck="false" placeholder="加载中..."></textarea>
+                </div>
+            </div>
+            <div id="panelSources" class="admin-panel">
+                <div class="admin-log-toolbar">
+                    <div class="admin-hint admin-hint-fluid">管理新闻源配置，可维护启用状态、测试抓取结果并查看最近加载情况。</div>
+                    <button id="addSourceBtn" class="admin-btn">新增新闻源</button>
+                    <button id="reloadSourcesBtn" class="admin-btn">刷新</button>
+                </div>
+                <div id="sourcesPath" class="admin-hint"></div>
+                <div id="sourcesGrid" class="sources-grid prompts-grid"></div>
+            </div>
+            <div id="panelLogs" class="admin-panel">
+                <div class="admin-log-toolbar">
+                    <select id="logSourceSelect" class="admin-input admin-select-log-source">
+                        <option value="realtime">实时（内存）</option>
+                    </select>
+                    <div id="logsRetentionInfo" class="admin-hint admin-hint-fluid"></div>
+                    <button id="refreshLogsBtn" class="admin-btn">刷新</button>
+                    <button id="clearLogsBtn" class="admin-btn danger">清空实时</button>
+                </div>
+                <pre id="logViewer" class="admin-log"></pre>
+            </div>
+            <div id="panelPrompts" class="admin-panel">
+                <div class="admin-log-toolbar">
+                    <div class="admin-hint admin-hint-fluid">管理 AI 功能模块的提示词配置。修改后实时生效。</div>
+                    <button id="refreshPromptsBtn" class="admin-btn">刷新</button>
+                </div>
+                <div id="promptsGroups" class="admin-subtabs"></div>
+                <div id="promptsGrid" class="prompts-grid"></div>
+            </div>
+            <div id="panelTools" class="admin-panel">
+                <div class="admin-log-toolbar">
+                    <div class="admin-hint admin-hint-fluid">查看智能体可调用工具，测试只读工具，维护可执行自定义 HTTP 工具。</div>
+                    <button id="editAgentPromptBtn" class="admin-btn">编辑智能体提示词</button>
+                    <button id="addAgentToolBtn" class="admin-btn">新增工具</button>
+                    <button id="refreshAgentToolsBtn" class="admin-btn">刷新</button>
+                </div>
+                <div id="agentToolsGrid" class="prompts-grid tools-grid"></div>
+                <div id="agentToolTestOutput" class="tool-test-output is-hidden"></div>
+            </div>
+        </div>
+        <div id="adminStatus" class="admin-status"></div>
+        {% endif %}
+    </div>
+    <div id="promptModal" class="modal-overlay is-hidden">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="modalTitle">编辑提示词</h3>
+                <button class="modal-close" id="closePromptModalBtn" type="button">×</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="editPromptKey">
+                <div class="form-group">
+                    <label>标题</label>
+                    <input type="text" id="editPromptTitle" class="admin-input admin-input-soft" readonly>
+                </div>
+                <div class="form-group">
+                    <label>描述</label>
+                    <div id="editPromptDesc" class="form-text"></div>
+                </div>
+                <div class="form-group">
+                    <label>System Prompt (系统提示词)</label>
+                    <textarea id="editPromptSystem" class="admin-textarea" rows="8"></textarea>
+                </div>
+                <div class="form-group">
+                    <label>User Prompt (用户提示词模板)</label>
+                    <textarea id="editPromptUser" class="admin-textarea" rows="8"></textarea>
+                    <div class="form-hint">支持 {variable} 形式的占位符，请勿修改占位符名称。</div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="admin-btn" id="cancelPromptBtn" type="button">取消</button>
+                <button class="admin-btn primary" id="savePromptBtn" type="button">保存修改</button>
+            </div>
+        </div>
+    </div>
+    <div id="sourceFormModal" class="modal-overlay is-hidden">
+        <div class="modal source-form-modal">
+            <div class="modal-header">
+                <h3 id="sourceFormModalTitle">新增新闻源</h3>
+                <button class="modal-close" id="closeSourceFormModalBtn" type="button">×</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="editSourceIndex" value="">
+                <div class="form-group">
+                    <label>名称</label>
+                    <input type="text" id="sourceFormName" class="admin-input admin-input-full">
+                </div>
+                <div class="form-group">
+                    <label>权重</label>
+                    <input type="number" id="sourceFormWeight" class="admin-input admin-input-full" step="0.1">
+                </div>
+                <div class="form-group">
+                    <label>地址</label>
+                    <input type="text" id="sourceFormAddress" class="admin-input admin-input-full">
+                </div>
+                <label class="source-switch-pill source-switch-inline on">
+                    <input type="checkbox" id="sourceFormEnabled" checked>
+                    <span>启用新闻源</span>
+                </label>
+            </div>
+            <div class="modal-footer">
+                <button class="admin-btn" id="cancelSourceFormBtn" type="button">取消</button>
+                <button class="admin-btn primary" id="saveSourceFormBtn" type="button">保存</button>
+            </div>
+        </div>
+    </div>
+    <div id="sourcePreviewModal" class="modal-overlay is-hidden">
+        <div class="modal source-preview-modal">
+            <div class="modal-header">
+                <h3 id="sourcePreviewModalTitle">新闻源测试结果</h3>
+                <button class="modal-close" id="closeSourcePreviewModalBtn" type="button">×</button>
+            </div>
+            <div class="modal-body">
+                <div id="sourcePreviewSummary" class="source-modal-summary"></div>
+                <div id="sourcePreviewList" class="source-modal-list"></div>
+            </div>
+            <div class="modal-footer">
+                <button class="admin-btn" id="closeSourcePreviewFooterBtn" type="button">关闭</button>
+            </div>
+        </div>
+    </div>
+    <div id="agentToolModal" class="modal-overlay is-hidden">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="agentToolModalTitle">新增工具</h3>
+                <button class="modal-close" id="closeAgentToolModalBtn" type="button">×</button>
+            </div>
+            <div class="modal-body">
+                <div id="agentToolExamplePanel" class="tool-example-panel">
+                    <div class="tool-example-head">
+                        <div>
+                            <strong>SearXNG 查询接口示例</strong>
+                            <div class="form-hint">示例会填入完整自定义工具字段；接口地址请改成你的 SearXNG 服务地址。</div>
+                        </div>
+                        <button type="button" class="admin-btn small" id="fillSearxngExampleBtn">填入示例</button>
+                    </div>
+                    <pre id="agentToolExampleCode" class="tool-example-code"></pre>
+                </div>
+                <div class="form-group">
+                    <label>工具名称</label>
+                    <input type="text" id="agentToolName" class="admin-input admin-input-full" placeholder="例如 custom_search">
+                    <div class="form-hint">只能使用字母、数字和下划线，且必须以字母开头。</div>
+                </div>
+                <div class="form-group">
+                    <label>显示标题</label>
+                    <input type="text" id="agentToolTitle" class="admin-input admin-input-full">
+                </div>
+                <div class="form-group">
+                    <label>描述</label>
+                    <textarea id="agentToolDescription" class="admin-textarea" rows="3"></textarea>
+                </div>
+                <div class="form-group">
+                    <label>参数 JSON Schema</label>
+                    <textarea id="agentToolParameters" class="admin-textarea" rows="7">{}</textarea>
+                </div>
+                <div class="form-group">
+                    <label>执行器 JSON</label>
+                    <textarea id="agentToolExecutor" class="admin-textarea" rows="8">{}</textarea>
+                    <div class="form-hint">用于真正执行工具。当前支持 HTTP GET/POST，可使用 {参数名} 引用参数。</div>
+                </div>
+                <div class="form-group">
+                    <label>提示词说明</label>
+                    <textarea id="agentToolPromptHint" class="admin-textarea" rows="4"></textarea>
+                </div>
+                <label class="source-switch-pill source-switch-inline on">
+                    <input type="checkbox" id="agentToolEnabled" checked>
+                    <span>启用自定义工具</span>
+                </label>
+            </div>
+            <div class="modal-footer">
+                <button class="admin-btn" id="cancelAgentToolBtn" type="button">取消</button>
+                <button class="admin-btn primary" id="saveAgentToolBtn" type="button">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/codemirror.min.js"></script>
+<script src="/static/yaml.min.js"></script>
+<script id="page-data" type="application/json">{{ {"authed": authed} | tojson }}</script>
+<script src="/static/js/pages/admin.js?version=v0.1.8.8"></script>
+{% endblock %}

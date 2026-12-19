@@ -1,0 +1,145 @@
+{# 本文件渲染专题详情页，包括时间线、来源分组、趋势图表和相关新闻列表。 #}
+{% extends "base.html" %}
+{% block title %}专题详情 - {{ settings.APP_NAME }}{% endblock %}
+{% block body_class %}page-topic-detail{% endblock %}
+{% block head %}
+    <link rel="stylesheet" href="/static/css/pages/topic-detail.css?version=v0.1.8.9">
+    <script src="/static/echarts.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="app-container page-wrap">
+    <div class="back-row"><a class="back-link" href="/topics">← 返回专题列表</a></div>
+
+    <div id="loading" class="loading">加载中...</div>
+    <div id="error" class="err hidden"></div>
+
+    <div id="header" class="topic-header hidden">
+        <div id="topicName" class="topic-name"></div>
+        <div class="meta">
+            <span id="startTag"></span>
+            <span id="updatedTag"></span>
+            <span id="heatTag" class="tag-heat"></span>
+        </div>
+        <div id="summaryBox" class="card topic-summary hidden">
+            <div class="card-title">事件概览</div>
+            <div id="summaryText" class="text"></div>
+        </div>
+    </div>
+
+    <div id="grid" class="grid hidden">
+        <div class="card topic-record-card">
+            <div class="card-head">
+                <div class="card-title">专题综述</div>
+                <button id="regenBtn" class="btn-mini" type="button">重新生成</button>
+            </div>
+            <div id="record" class="text"></div>
+        </div>
+        <div class="card topic-timeline-card">
+            <div class="card-head">
+                <div class="card-title">时间轴</div>
+                <button id="sortBtn" class="btn-mini" type="button">切换正序</button>
+            </div>
+            <div id="timeline" class="timeline"></div>
+        </div>
+    </div>
+
+    <div id="trendCard" class="card hidden">
+        <div class="card-head">
+            <div>
+                <div class="card-title">专题趋势仪表盘</div>
+                <div id="trendHint" class="trend-hint"></div>
+            </div>
+            <button id="refreshTrendBtn" class="btn-mini" type="button">刷新趋势</button>
+        </div>
+        <div id="trendMetrics" class="trend-metrics"></div>
+        <div class="trend-grid">
+            <div class="chart-card trend-chart-card">
+                <div class="chart-header">
+                    <span class="chart-title">热度与报道量</span>
+                </div>
+                <div id="topicTrendHeat" class="chart-container"></div>
+            </div>
+            <div class="chart-card trend-chart-card">
+                <div class="chart-header">
+                    <span class="chart-title">情绪变化</span>
+                </div>
+                <div id="topicTrendSentiment" class="chart-container"></div>
+            </div>
+            <div class="chart-card trend-chart-card">
+                <div class="chart-header">
+                    <span class="chart-title">来源演变</span>
+                </div>
+                <div id="topicTrendSource" class="chart-container"></div>
+            </div>
+            <div class="chart-card trend-chart-card">
+                <div class="chart-header">
+                    <span class="chart-title">关键词演变</span>
+                </div>
+                <div id="topicTrendKeyword" class="chart-container"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="analysisCard" class="card hidden">
+        <div class="card-title">专题多维分析</div>
+        <div class="analysis-section">
+            <div class="chart-row full-width">
+                <div class="chart-card auto-height">
+                    <div class="chart-header">
+                        <span class="chart-title">热词云</span>
+                    </div>
+                    <div id="topicWordCloud" class="word-cloud-container"></div>
+                </div>
+            </div>
+            <div class="chart-row two-cols">
+                <div class="chart-card">
+                    <div class="chart-header">
+                        <span class="chart-title">媒体来源分布</span>
+                    </div>
+                    <div id="topicChartSource" class="chart-container"></div>
+                </div>
+                <div class="chart-card">
+                    <div class="chart-header">
+                        <span class="chart-title">情感倾向</span>
+                    </div>
+                    <div id="topicChartSentiment" class="chart-container"></div>
+                </div>
+            </div>
+            <div class="chart-row full-width">
+                <div class="chart-card large-chart">
+                    <div class="chart-header">
+                        <span class="chart-title">关键词共现关系图谱</span>
+                    </div>
+                    <div id="topicChartCorrelation" class="chart-container"></div>
+                </div>
+            </div>
+            <div class="chart-row two-cols">
+                <div class="chart-card">
+                    <div class="chart-header">
+                        <span class="chart-title">关键词频次演变趋势</span>
+                    </div>
+                    <div id="topicChartFreqTrend" class="chart-container"></div>
+                </div>
+                <div class="chart-card">
+                    <div class="chart-header">
+                        <span class="chart-title">相关新闻情感走势</span>
+                    </div>
+                    <div id="topicChartSentimentTrend" class="chart-container"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="newsCard" class="card hidden">
+        <div class="card-title">来源新闻</div>
+        <div id="newsList" class="news-list"></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/marked.min.js"></script>
+<script id="page-data" type="application/json">{{ {"topicId": topic_id} | tojson }}</script>
+<script src="/static/js/pages/topic_detail.js?version=v0.1.8.7"></script>
+{% endblock %}

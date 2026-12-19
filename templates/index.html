@@ -1,0 +1,175 @@
+{# 本文件渲染首页新闻流、筛选工具、AI 助手和新闻详情弹窗。 #}
+{% extends "base.html" %}
+{% block title %}TrendSonar{% endblock %}
+{% block head %}
+    <link rel="stylesheet" href="/static/css/pages/index.css?version=v0.1.8.6">
+    <script src="/static/echarts.min.js"></script>
+{% endblock %}
+{% block content %}
+
+    <!-- 移动端筛选抽屉 -->
+    <div id="mobileMenu" class="mobile-menu-overlay">
+        <div class="mobile-menu-content">
+            <div class="menu-header">
+                <h3>筛选选项</h3>
+                <button id="closeMobileMenu" class="mobile-menu-close">&times;</button>
+            </div>
+
+            <!-- 搜索入口放在顶部工具条，抽屉只保留高级筛选项。 -->
+
+            <div class="menu-section">
+                <div class="menu-label">时间范围</div>
+                <div class="grid-3" id="mobileTimeOptions">
+                </div>
+                <div id="mobileDateRange" class="flex-row mobile-date-range is-hidden">
+                    <input type="date" id="mobileStartDate" class="input-text flex-fill input-compact">
+                    <span class="text-muted-inline">-</span>
+                    <input type="date" id="mobileEndDate" class="input-text flex-fill input-compact">
+                </div>
+            </div>
+
+            <div class="menu-section is-hidden">
+                <div class="menu-label">领域筛选</div>
+                <div id="mobileCategoryContainer" class="ms-container full-width">
+                </div>
+            </div>
+
+            <div class="menu-section">
+                <div class="menu-label">地区筛选</div>
+                <div id="mobileRegionContainer" class="ms-container full-width">
+                </div>
+            </div>
+
+            <div class="menu-section">
+                <div class="menu-label">来源筛选</div>
+                <div id="mobileSourceContainer" class="ms-container full-width">
+                </div>
+            </div>
+
+            <div class="menu-section">
+                <div class="menu-label">排序方式</div>
+                <div class="flex-row segmented">
+                    <span class="segmented-indicator"></span>
+                    <button class="btn-filter flex-1" data-sort="date" id="mobileSortDate">最新优先</button>
+                    <button class="btn-filter flex-1" data-sort="heat" id="mobileSortHeat">热度优先</button>
+                </div>
+            </div>
+
+            <button id="applyMobileFilter" class="btn-primary">确认筛选</button>
+        </div>
+    </div>
+
+    <div class="container">
+        <!-- 分类标签 -->
+        <div id="categoryTabs" class="category-tabs-container">
+        </div>
+
+        <!-- 移动端顶部工具条 -->
+        <div class="mobile-top-bar">
+            <div class="mobile-search-group">
+                <input type="text" id="mobileTopSearchInput" placeholder="搜索新闻 (支持语义)...">
+                <button class="btn-icon-search" id="mobileTopSearchBtn">搜索</button>
+            </div>
+            <button class="btn-more-filter" id="mobileMoreBtn">筛选</button>
+        </div>
+
+        <!-- 桌面端工具条 -->
+        <div class="desktop-toolbar">
+            <div class="topics-segmented">
+                <button class="topics-filter-btn" data-sort="date" id="desktopSortDate" type="button">最新优先</button>
+                <button class="topics-filter-btn" data-sort="heat" id="desktopSortHeat" type="button">热度优先</button>
+            </div>
+
+            <select id="desktopTimeSelect" class="select-filter toolbar-time"></select>
+            <div id="desktopDateRange" class="toolbar-date-range is-hidden">
+                <input type="date" id="desktopStartDate" class="input-date">
+                <span class="date-sep">-</span>
+                <input type="date" id="desktopEndDate" class="input-date">
+            </div>
+
+            <div id="desktopSourceSelect" class="ms-container toolbar-select"></div>
+            <div id="desktopRegionSelect" class="ms-container toolbar-select"></div>
+
+            <div class="search-box toolbar-search">
+                <input type="text" id="desktopSearchInput" class="input-text search-input-desktop" placeholder="搜索新闻、实体或事件线索...">
+            </div>
+            <button id="desktopSearchBtn" class="btn-toolbar-action">搜索</button>
+            <button id="desktopResetBtn" class="topics-ghost-btn">重置</button>
+        </div>
+
+        <!-- 新闻列表 -->
+        <div id="newsList" class="news-list">
+        </div>
+
+        <div id="loadingState" class="loading-state">
+            加载中...
+        </div>
+    </div>
+
+    <button id="chatBtn" class="chat-widget-btn" type="button" aria-label="打开 TrendSonar AI 助手" aria-expanded="false">
+        <span class="chat-widget-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
+                <path d="M6.75 17.25C5.65 16.18 5 14.73 5 13.13C5 9.74 7.91 7 11.5 7H12.5C16.09 7 19 9.74 19 13.13C19 16.52 16.09 19.25 12.5 19.25H10.46L7.55 21V18.7C7.26 18.57 6.99 18.42 6.75 17.25Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                <path d="M9.25 12.88H9.26M12 12.88H12.01M14.75 12.88H14.76" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+        </span>
+    </button>
+    <div id="chatWindow" class="chat-window">
+        <div class="chat-header">
+            <span>TrendSonar AI</span>
+            <div class="chat-header-controls">
+                <button id="modelSwitch" class="chat-switch" type="button" title="点击切换备用 AI">Main</button>
+                <button id="closeChat" class="chat-close" type="button" aria-label="关闭 AI 助手">&times;</button>
+            </div>
+        </div>
+        <div id="chatMessages" class="chat-messages">
+            <div class="message ai">你好！我是 TrendSonar 新闻助手，有什么可以帮你？</div>
+        </div>
+        <div class="chat-input-area">
+            <div class="chat-quick-questions">
+                <div class="chat-chip" data-quick-msg="今天有哪些热点新闻？">今天有哪些热点新闻？</div>
+                <div class="chat-chip" data-quick-msg="昨天发生了什么？">昨天发生了什么？</div>
+            </div>
+            <div class="chat-input-row">
+                <input type="text" id="chatInput" class="chat-input" placeholder="输入问题...">
+                <button id="chatSend" class="chat-send">发送</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="newsDetailModal" class="news-detail-modal" aria-hidden="true">
+        <div class="news-detail-panel">
+            <div class="news-detail-head">
+                <div>
+                    <div class="news-detail-kicker">新闻详情</div>
+                    <div id="detailTitle" class="news-detail-title"></div>
+                </div>
+                <button id="detailCloseBtn" class="news-detail-close" type="button">×</button>
+            </div>
+            <div id="detailBody" class="news-detail-body">
+                <div class="detail-loading">加载中...</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="termAnalysisModal" class="term-analysis-modal" aria-hidden="true">
+        <div class="term-analysis-panel">
+            <div class="term-analysis-head">
+                <div>
+                    <div class="term-analysis-kicker">词项分析</div>
+                    <div id="termAnalysisTitle" class="term-analysis-title"></div>
+                </div>
+                <button id="termAnalysisCloseBtn" class="term-analysis-close" type="button">×</button>
+            </div>
+            <div id="termAnalysisBody" class="term-analysis-body">
+                <div class="detail-loading">加载中...</div>
+            </div>
+        </div>
+    </div>
+
+{% endblock %}
+{% block scripts %}
+    <script id="page-data" type="application/json">{{ {"uiDefaults": ui_defaults | default(settings.UI_DEFAULTS, true)} | tojson }}</script>
+    <script src="/static/marked.min.js"></script>
+    <script src="/static/js/pages/index.js?version=v0.1.8.7"></script>
+{% endblock %}
