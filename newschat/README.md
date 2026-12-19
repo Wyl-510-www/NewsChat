@@ -1,8 +1,12 @@
 # 闻讯 NewsChat · 课程联调版
 
-本目录依据小组合并指南重建。三条新闻和链接均为虚构样本，只用于验证接口、编号与会话。主分支起步版只拼接摘要，不能作为模型输出或正式评测成绩。
+本目录依据小组合并指南重建。三条新闻和链接均为虚构样本，只用于验证接口、编号与会话。本分支未配置模型密钥时只拼接摘要，不能作为模型输出或正式评测成绩。
 
 仓库根目录保留 [ACE 的 TrendSonar v0.2.8](https://github.com/aicezam/trendsonar/commit/63026167cc9c76f6720dc6da7fe64ea3c1a377db) 与 [MIT 许可证](../LICENSE)。课程版使用自己的 `app/`。从本目录启动，不会加载上游定时任务。
+
+## B 联调包快速启动
+
+解压后进入 newschat，Windows 运行 `start.cmd`，macOS 运行 `sh start.command`。首次安装需要联网。打开 http://127.0.0.1:8000 ，Ctrl+C 停止。详见 [部署](docs/B/07-部署与打包说明.md)、[接口](docs/B/03-API接口联调规范.md)、[进度](docs/B/08-B岗位开发进度.md)。模型总超时 DEEPSEEK_TIMEOUT_SECONDS 默认 20 秒。
 
 ## 从小组仓库开始
 
@@ -57,7 +61,7 @@ python3 -m venv .venv
 
 ## 固定接口样例
 
-- `POST /api/collect` 无需参数，模拟重复导入返回 `{"mode":"mock","added":0,"duplicates":3,"sources":[]}`。
+- `POST /api/collect` 无需参数，模拟重复导入返回 `{"mode":"mock","added":0,"duplicates":3,"sources":[],"reason":null}`。
 - `GET /api/news` 返回 `{"items":[...]}`，三条按 83、41、72 排列。元素结构与下方 references 一致。
 - `POST /api/chat` 首轮发送 `{"message":"列出三条新闻"}`。后续使用服务返回的 conversation_id。只有主动选文才传 selected_ids，例如 `[41]`。
 - `POST /api/chat/reset` 发送 `{"conversation_id":"66b0b2da-4257-42fa-96ef-2b68ff87a292"}`，返回带新 UUID 的对象，例如 `{"conversation_id":"1ccb228e-95cd-4e91-81cd-c4d5d3a7400b"}`。
@@ -73,12 +77,13 @@ python3 -m venv .venv
   "conversation_id":"66b0b2da-4257-42fa-96ef-2b68ff87a292",
   "answer":"[41] 夜班公交增加高校站点：夜班公交新增三处高校站点，周五和周六加密班次。",
   "mode":"local",
-  "references":[{"id":41,"title":"夜班公交增加高校站点","source":"湖畔周刊","url":"https://example.org/41","summary":"夜班公交新增三处高校站点，周五和周六加密班次。","published_at":null}],
+  "fallback_reason":"未配置模型密钥",
+  "references":[{"id":41,"title":"夜班公交增加高校站点","source":"湖畔周刊","url":"https://example.org/41","summary":"夜班公交新增三处高校站点，周五和周六加密班次。","published_at":null,"content":null,"collected_at":null}],
   "display_ids":[83,41,72]
 }
 ```
 
-display_ids 记录上次列出的顺序，references 只表示本轮引用。mode 中 local 表示本地材料，clarify 表示等待澄清，insufficient 表示材料不足，model 留给后续模型回答。勿提交密钥、虚拟环境、数据库和日志。
+display_ids 记录上次列出的顺序，references 只表示本轮引用。mode 中 local 表示本地材料，clarify 表示等待澄清，insufficient 表示材料不足，model 表示模型回答。勿提交密钥、虚拟环境、数据库和日志。
 
 ## B 接口联调版
 
