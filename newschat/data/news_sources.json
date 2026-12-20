@@ -1,0 +1,5 @@
+[
+  {"key":"people","name":"人民网","address":"https://plink.anyfeeder.com/people","enabled":true,"role":"primary","timezone":"+08:00"},
+  {"key":"xinhua","name":"新华社","address":"https://plink.anyfeeder.com/newscn/whxw","enabled":true,"role":"primary","timezone":"+08:00"},
+  {"key":"readhub","name":"Readhub","address":"https://rsshub.rssforever.com/readhub/daily","enabled":true,"role":"backup","timezone":"+08:00"}
+]

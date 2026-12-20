@@ -1,0 +1,12 @@
+{
+  "checked_at": "2026-12-19T15:07:54.189361Z",
+  "current_service_mode": "snapshot",
+  "list_http_status": 200,
+  "news_count": 141,
+  "snapshot_manual_collect_blocked": true,
+  "news_unchanged": true,
+  "API_full_fields_present": false,
+  "API_source_filter_wired": false,
+  "API_detail_http_status": 404,
+  "note": "公共 News 类型、筛选和详情路由由 B 负责；C 函数可用，当前路由仍为起步版。"
+}

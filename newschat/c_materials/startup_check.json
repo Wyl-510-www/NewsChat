@@ -1,0 +1,16 @@
+{
+  "checked_at": "2026-12-19T14:42:20.084543Z",
+  "transport": "实际 uvicorn + HTTP（非 TestClient）",
+  "news_count": 141,
+  "first_ids": [
+    2,
+    39,
+    3
+  ],
+  "follow_ids": [
+    39
+  ],
+  "answer_mode": "local",
+  "network_feeds_requested": false,
+  "server_stopped_after_check": true
+}

@@ -19,6 +19,9 @@ def main() -> None:
     if not installed.exists() or installed.read_bytes() != requirements.read_bytes():
         subprocess.run([str(python), "-m", "pip", "install", "-r", str(requirements)], check=True)
         installed.write_bytes(requirements.read_bytes())
+    # 双击启动优先使用固定快照，终端显式指定的模式优先。
+    if (root / "data/snapshot.json").is_file():
+        os.environ.setdefault("NEWSCHAT_DATA_MODE", "snapshot")
     os.chdir(root)
     command = [str(python), "-m", "uvicorn", "lite_main:app",
                "--host", "127.0.0.1", "--port", "8000"]

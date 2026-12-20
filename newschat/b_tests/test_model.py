@@ -39,6 +39,14 @@ class ModelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row["id"] for row in rows], [1, 2, 3])
         self.assertNotIn("url", rows[0])
 
+    # 比较时明确当前引用顺序，拒绝先引用上一轮清单首项的回答。
+    async def test_comparison_order(self) -> None:
+        refs = [self.refs[1], self.refs[0]]
+        request = llm.payload("它和第一条有什么不同", refs, [("列出新闻", "[1]甲[2]乙")])
+        self.assertIn("[2]、[1]", request["messages"][0]["content"])
+        self.assertFalse(llm.valid_citations("[1]甲[2]乙", refs))
+        self.assertTrue(llm.valid_citations("[2]乙[1]甲", refs))
+
     # 无证据、配置错误或无密钥均不联网。
     async def test_skip(self) -> None:
         self.assertEqual((await llm.answer("问", [], [])).mode, "insufficient")

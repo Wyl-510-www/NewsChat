@@ -1,0 +1,4 @@
+﻿source,role,count,body_available,title_only,missing_publish_time,last_status,last_collected_at,last_error,feed_url
+人民网,primary,30,5,1,1,success,2026-12-19T14:11:40.734115Z,,https://plink.anyfeeder.com/people
+新华社,primary,100,5,0,0,success,2026-12-19T14:11:40.670188Z,,https://plink.anyfeeder.com/newscn/whxw
+Readhub,backup,11,0,0,11,failed,2026-12-19T14:11:57.713189Z,TimeoutError,https://rsshub.rssforever.com/readhub/daily

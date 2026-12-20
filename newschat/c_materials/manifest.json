@@ -1,0 +1,25 @@
+{
+  "snapshot_version": "c-data-v1-20261219",
+  "exported_at": "2026-12-19T14:15:48.109219Z",
+  "count": 141,
+  "source_counts": {
+    "新华社": 100,
+    "人民网": 30,
+    "Readhub": 11
+  },
+  "content_status_counts": {
+    "body_available": 10,
+    "summary_only": 130,
+    "title_only": 1
+  },
+  "missing_publish_time": 12,
+  "demo_ids": [
+    2,
+    39,
+    3
+  ],
+  "audit_attempts": 12,
+  "audit_matched_title_domain_time": 10,
+  "official_evaluation": "pending_D_frozen_questions",
+  "slide_merge": "pending_B_D_E_slides"
+}
