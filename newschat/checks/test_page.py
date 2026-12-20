@@ -47,6 +47,8 @@ class PageTests(unittest.TestCase):
             "不改问答检索",
             "已取消选择",
             "被左栏筛选隐藏",
+            "本轮清单：已更新",
+            "本轮清单：未更新",
         ):
             self.assertIn(label, self.html)
 
