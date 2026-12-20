@@ -14,7 +14,7 @@ class FlowTests(unittest.TestCase):
     # 清空内存，准备进程内客户端。
     def setUp(self) -> None:
         sessions.clear()
-        self.enterContext(patch.dict(os.environ, DEEPSEEK_API_KEY=""))
+        self.enterContext(patch.dict(os.environ, DEEPSEEK_API_KEY="", NEWSCHAT_DATA_MODE="mock"))
         self.client = self.enterContext(TestClient(app))
 
     # 发问并检查状态码与有序引用。

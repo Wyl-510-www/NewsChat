@@ -1,6 +1,6 @@
 # 闻讯 NewsChat · 课程联调版
 
-本目录依据小组合并指南重建。三条新闻和链接均为虚构样本，只用于验证接口、编号与会话。本分支未配置模型密钥时只拼接摘要，不能作为模型输出或正式评测成绩。
+配有 data/snapshot.json 时，启动脚本默认使用固定快照。mock 模式的三条新闻为虚构样本，只用于验证接口、编号与会话。本分支未配置模型密钥时只拼接摘要，不能作为模型输出或正式评测成绩。
 
 仓库根目录保留 [ACE 的 TrendSonar v0.2.8](https://github.com/aicezam/trendsonar/commit/63026167cc9c76f6720dc6da7fe64ea3c1a377db) 与 [MIT 许可证](../LICENSE)。课程版使用自己的 `app/`。从本目录启动，不会加载上游定时任务。
 
@@ -26,6 +26,10 @@ C、D、E 各自从 main 新建下表中的一个分支，例如 C 执行 `git s
 |D|feat/d-ui|web/、checks/ 和评测记录|
 |E|feat/e-search|app/services/retrieval.py、分词和排序|
 
+## 数据模式
+
+接入 C 后，启动脚本默认使用 snapshot，直接运行 Uvicorn 默认使用 live。启动前在终端设置 NEWSCHAT_DATA_MODE 可指定 snapshot（固定新闻，禁止采集）、live（定时采集）或 mock（虚构样本）。该变量不从 .env 读取。快照仅冻结新闻数据，已配置的模型仍可能联网。离线演示请禁用模型密钥。
+
 ## 启动和验收
 
 建议 Python 3.11 或 3.12。第一次从仓库根目录执行。使用单进程，服务重启即清空内存会话。
@@ -34,6 +38,7 @@ C、D、E 各自从 main 新建下表中的一个分支，例如 C 执行 `git s
 
 ```powershell
 cd newschat
+$env:NEWSCHAT_DATA_MODE="mock"
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-lite.txt
 .\.venv\Scripts\python.exe -m unittest discover -s checks -v
@@ -44,6 +49,7 @@ py -3.11 -m venv .venv
 
 ```sh
 cd newschat
+export NEWSCHAT_DATA_MODE=mock
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements-lite.txt
 .venv/bin/python -m unittest discover -s checks -v
@@ -87,11 +93,11 @@ display_ids 记录上次列出的顺序，references 只表示本轮引用。mod
 
 ## B 接口联调版
 
-解压独立包后在包含 LICENSE 的目录执行前面的启动步骤，跳过克隆和切换分支。包内只有课程版和许可证。首次安装依赖需要联网，装好后可断网演示三条虚构新闻。暂未包含真实新闻数据库与快照。
+解压独立包后在包含 LICENSE 的目录执行前面的启动步骤，跳过克隆和切换分支。包内只有课程版和许可证。首次安装依赖需要联网，装好后可断网演示三条虚构新闻。以下示例均使用 mock 模式。
 
 - `GET /api/news?keyword=公交` 应返回 83、41。可以组合使用 keyword、source、date（YYYY-MM-DD）和 id，指定日期时排除未知时间。按 ID 查询也返回 items 列表。
 - 聊天请求可加 `"single_turn":true`。单轮模式忽略旧清单和历史，不改写其他轮次。多轮模式最多传递最近三轮有材料的问答及本轮三篇材料。
 - 默认无需密钥。需要调用模型时，在启动服务的终端中设置后端环境变量 DEEPSEEK_API_KEY。可用 DEEPSEEK_MODEL 指定模型，默认 deepseek-flash。配置名见 [.env.example](.env.example)，复制为同目录的 .env，填写后保存并重启即可自动读取。终端已有变量优先。请勿把密钥写入代码、前端或提交记录。
 - 启用后，提问、最近三轮问答和所选新闻的 ID、标题、来源及摘要会发往 [DeepSeek 聊天接口](https://api-docs.deepseek.com/zh-cn/)，可能产生费用。只使用可提交给该服务的材料。
 - 缺密钥、请求超时、接口错误、空回答或引用不匹配时，返回 local 和 fallback_reason。链接来自本地新闻记录。引用编号通过检查只说明编号与材料一致，仍需人工核对回答内容。
-- D 可先无密钥完成三问，再在单独窗口测试清空。真实联调时需使用 C 提供的真实材料，检查 model 模式、引用与原文。当前服务只用于本机单进程演示。
+- D 可先无密钥完成三问，再在单独窗口测试清空。真实联调时请切换至 snapshot 模式，检查 model 模式、引用与原文。当前服务只用于本机单进程演示。
