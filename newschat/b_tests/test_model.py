@@ -47,6 +47,54 @@ class ModelTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(llm.valid_citations("[1]甲[2]乙", refs))
         self.assertTrue(llm.valid_citations("[2]乙[1]甲", refs))
 
+    # 复现两篇介绍先引旧清单首项；修正请求明确顺序且保留原始材料。
+    async def test_retry_citation_order(self) -> None:
+        refs = [self.refs[1], self.refs[0]]
+        def response(text: str) -> httpx.Response:
+            return httpx.Response(200, json={"choices": [{"message": {"content": text}}]},
+                                  request=httpx.Request("POST", llm.ENDPOINT))
+        self.post.side_effect = [response("会议进展[1]，合作建议[2]。"),
+                                 response("合作建议[2]，会议进展[1]。")]
+        result = await llm.answer("结合这两篇报道，整理一段适合课堂汇报的介绍。", refs, [])
+        self.assertEqual(result.mode, "model")
+        self.assertEqual(self.post.call_count, 2)
+        messages = self.post.call_args.kwargs["json"]["messages"]
+        self.assertIn("引用首次出现顺序不符", messages[-1]["content"])
+        self.assertIn("[2]、[1]", messages[-1]["content"])
+        self.assertIn("事实不得互换", messages[-1]["content"])
+        self.assertEqual(json.loads(messages[1]["content"])["材料"][0]["id"], 2)
+
+    # 两次仍引用外部编号时继续回退，不删除或替换错误编号。
+    async def test_retry_limit_and_reason(self) -> None:
+        self.respond({"choices": [{"message": {"content": "内容[1][9]"}}]})
+        result = await llm.answer("介绍", self.refs[:2], [])
+        self.assertEqual(self.post.call_count, 2)
+        self.assertEqual(result.mode, "local")
+        self.assertIn("本轮材料之外", result.fallback_reason)
+        self.assertIn("修正后仍未通过", result.fallback_reason)
+        self.assertNotIn("[9]", result.answer)
+
+    # 区分缺失、乱序和额外格式；合法两篇无需凑足三篇。
+    def test_citation_diagnostics(self) -> None:
+        refs = self.refs[:2]
+        self.assertTrue(llm.valid_citations("甲[1]、乙[2]。", refs))
+        self.assertEqual(llm.citation_error("甲[1]。", refs), "未引用全部本轮材料")
+        self.assertEqual(llm.citation_error("乙[2]、甲[1]。", refs), "引用首次出现顺序不符")
+        self.assertEqual(llm.citation_error("【介绍】甲[1]乙[2]", refs), "存在额外括号或链接")
+
+    # 首次正确仅调用一次；修正请求超时仍使用已有材料回退。
+    async def test_retry_timeout(self) -> None:
+        good = httpx.Response(200, json={"choices": [{"message": {"content": "甲[1]"}}]},
+                              request=httpx.Request("POST", llm.ENDPOINT))
+        self.post.side_effect = [good]
+        self.assertEqual((await llm.answer("介绍", self.refs[:1], [])).mode, "model")
+        self.assertEqual(self.post.call_count, 1)
+        self.post.reset_mock()
+        self.post.side_effect = [good, httpx.ReadTimeout("timeout")]
+        result = await llm.answer("介绍", self.refs[:2], [])
+        self.assertEqual(self.post.call_count, 2)
+        self.assertEqual(result.fallback_reason, "模型请求超时")
+
     # 无证据、配置错误或无密钥均不联网。
     async def test_skip(self) -> None:
         self.assertEqual((await llm.answer("问", [], [])).mode, "insufficient")

@@ -17,6 +17,8 @@ class News(BaseModel):
     published_at: str | None = None
     content: str | None = None
     collected_at: str | None = None
+    heat: float = Field(default=1.0, ge=0, description="同事件来源权重累加、跨源共振与时效综合热度，不代表平台阅读量")
+    related_count: int = Field(default=1, ge=1, description="同事件关联报道数（含本条，按 URL 去重）")
 
 
 # 由 C 汇总各来源，失败原因只填脱敏短语。

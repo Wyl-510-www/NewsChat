@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.core.contracts import ChatRequest, ChatResponse, Collection, News, ResetRequest, State
-from app.services import data_service, llm, retrieval
+from app.services import data_service, llm, news_detail, news_heat, retrieval
 from app.services.collection_scheduler import CollectionScheduler
 
 
@@ -89,13 +89,27 @@ async def news(keyword: str = "", source: str = "", date: CalendarDate | None = 
                id: int | None = None) -> dict[str, list[News]]:
     rows = await read_rows()
     query = keyword.strip().casefold()
+    heat_map = await asyncio.to_thread(news_heat.score_news_items, rows)
     return {"items": [
-        row for row in rows
+        row.model_copy(update={
+            "heat": heat_map[row.id].heat,
+            "related_count": heat_map[row.id].related_count,
+        }) for row in rows
         if (id is None or row.id == id)
         and (not source or row.source == source)
         and (not date or (row.published_at or "")[:10] == date.isoformat())
         and query in f"{row.title} {row.summary}".casefold()
     ]}
+
+
+# 返回单条新闻详情（含摘要、原文链接、热度、关联报道数、关键词、实体与可能相似报道）。
+@app.get("/api/news/{news_id}/detail")
+async def get_news_detail(news_id: int) -> dict[str, object]:
+    rows = await read_rows()
+    detail = await asyncio.to_thread(news_detail.build_detail, news_id, rows)
+    if detail is None:
+        raise HTTPException(404, "未找到该新闻")
+    return detail
 
 
 # 通过会话编号恢复上下文，按检索结果更新清单并封装回答。
