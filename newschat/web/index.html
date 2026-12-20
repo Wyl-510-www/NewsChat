@@ -345,6 +345,8 @@ function showAnswer(message, result) {
   byId('scope').textContent = '当前清单 · ' + (result.display_ids.map((id, i) => (i+1) + '. ID ' + id).join('　') || '尚未列出新闻');
   const reply = element('div', '', 'reply');
   reply.append(element('span', modes[result.mode] || result.mode, 'mode'), element('p', result.answer));
+  // 后端 list_updated 直接标出本轮是否替换了当前清单，评测记录照此填“是/否”，不要靠 ID 是否变化推断。
+  if (typeof result.list_updated === 'boolean') reply.append(element('small', result.list_updated ? '本轮清单：已更新' : '本轮清单：未更新'));
   if (result.fallback_reason) reply.append(element('small', '回退原因：' + result.fallback_reason));
   for (const ref of result.references) {
     const line = element('small', '', 'ref');
