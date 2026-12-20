@@ -100,6 +100,19 @@ class StoreTests(unittest.TestCase):
         self.result = parse_feed(RSS, PEOPLE)
         self.snapshot = self.root / "snapshot.json"
 
+    # 复用全量库时，显式 ID 查询也只能命中当前快照，顺序由调用方指定。
+    def test_snapshot_explicit_ids(self) -> None:
+        data = Path(__file__).resolve().parents[1] / "data"
+        self.store.import_snapshot(data / "snapshot.json")
+        demo = DataService(self.store, data / "news_sources.json", data / "demo_snapshot.json", "snapshot")
+        visible = [row.id for row in asyncio.run(demo.list_news())]
+        hidden = next(row["id"] for row in self.store.list_records() if row["id"] not in visible)
+        self.assertIsNone(asyncio.run(demo.get_news(hidden)))
+        self.assertEqual(asyncio.run(demo.list_news(ids=[hidden])), [])
+        requested = [visible[-1], hidden, visible[0]]
+        rows = asyncio.run(demo.list_news(ids=requested))
+        self.assertEqual([row.id for row in rows], [visible[-1], visible[0]])
+
     def test_duplicate_url_and_other_media(self) -> None:
         """重复导入不新增，其他媒体的同主题不同 URL 报道保留。"""
         first = self.store.save_batch("one", self.result)

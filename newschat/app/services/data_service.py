@@ -125,6 +125,12 @@ class DataService:
                         start: str | None = None, end: str | None = None,
                         ids: list[int] | None = None) -> list[DataNews]:
         """输入可选筛选，返回完整新闻；快照缺省列表使用导出顺序，ID 查询保持请求顺序。"""
+        # 同库可能保留其他快照的行，显式查询只接受当前版本内的有效编号。
+        if self.order is not None and ids is not None:
+            allowed = set(self.order)
+            if any(type(value) is not int or value <= 0 for value in ids):
+                raise ValueError("新闻 ID 必须为正整数")
+            ids = [value for value in ids if value in allowed]
         rows = await asyncio.to_thread(self.store.list_records, source=source, keyword=keyword,
                                        start=start, end=end, ids=ids if ids is not None else self.order)
         return [as_news(row) for row in rows]
