@@ -34,6 +34,9 @@ class Collection(BaseModel):
     added: int = Field(ge=0)
     duplicates: int = Field(ge=0)
     sources: list[SourceResult]
+    last_success: str | None = None
+    data_mode: str | None = None
+    status: str | None = None
     reason: str | None = None
 
 

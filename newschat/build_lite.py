@@ -12,6 +12,14 @@ def build() -> Path:
         "start.cmd", "start.command", "launch.py", "requirements-lite.txt",
         "README.md", ".env.example", "lite_main.py", "web/index.html",
     )]
+    # C 的运行资源按文件名纳入，排除本机数据库、调度状态和采集日志。
+    if (root / "app/services/news_store.py").is_file():
+        files.extend(root / name for name in (
+            "app/services/data_schema.sql", "data/news_sources.json",
+            "data/snapshot.json", "data/demo_snapshot.json",
+            "c_data.py", "requirements-c.txt", "C_README.md",
+        ))
+        files.extend(sorted(root.glob("c_checks/test_*.py")))
     # D 的公共测试依赖评分程序与合成样例，正式记录不得随包分发。
     if (root / "checks" / "test_eval_score.py").is_file():
         files.extend(root / "eval" / name for name in (
