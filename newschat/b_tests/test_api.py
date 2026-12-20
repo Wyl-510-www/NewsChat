@@ -17,7 +17,7 @@ class ApiTests(IsolatedAsyncioTestCase):
     # 清空会话并注入本地传输。
     async def asyncSetUp(self) -> None:
         sessions.clear()
-        self.enterContext(patch.dict(os.environ, DEEPSEEK_API_KEY=""))
+        self.enterContext(patch.dict(os.environ, DEEPSEEK_API_KEY="", NEWSCHAT_DATA_MODE="mock"))
         self.client = await self.enterAsyncContext(httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"))
 
