@@ -5,8 +5,9 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from app.core import contracts
 from app.core.contracts import News
-from app.services import data_service
+from app.services import data_service, retrieval
 from app.services.search_index import features, search
 from lite_main import app, sessions
 
@@ -38,7 +39,9 @@ class RetrievalTests(unittest.TestCase):
     def setUp(self) -> None:
         sessions.clear()
         self.addCleanup(sessions.clear)
-        self.enterContext(patch.dict(os.environ, DEEPSEEK_API_KEY=""))
+        self.enterContext(
+            patch.dict(os.environ, DEEPSEEK_API_KEY="", NEWSCHAT_DATA_MODE="mock")
+        )
         self.enterContext(patch.object(data_service, "list_news", return_value=ROWS))
         self.client = self.enterContext(TestClient(app))
         self.cid = None
@@ -102,15 +105,68 @@ class RetrievalTests(unittest.TestCase):
         ).json()["conversation_id"]
         self.ask("只看湖畔周刊", [41, 72])
 
-    # 换来源时保留旧主题，明确换话题则释放旧编号和选文。
+    # 无结果时保留上一份有效清单，成功换题才更新编号。
     def test_switch(self) -> None:
         self.ask("公交新闻", {83, 41, 64})
         self.ask("只看青禾日报", [83])
         self.ask("改看湖畔周刊", [41])
         result = self.ask("换个话题，深海科考", [])
-        self.assertEqual(result["display_ids"], [])
-        self.assertEqual(self.ask("它呢", [])["mode"], "clarify")
-        self.ask("只看湖畔周刊", [41, 72])
+        self.assertEqual(result["display_ids"], [41])
+        self.assertEqual(result["mode"], "insufficient")
+        self.ask("它呢", [41])
+        self.ask("换个话题，图书馆", [72])
+        self.ask("它呢", [72])
+
+    # 直接从 B 提供的条件开始，验证仅提出新条件，不提前修改原会话。
+    @unittest.skipUnless(hasattr(contracts, "Filters"), "需要 main 的共享筛选接口")
+    def test_shared_filters(self) -> None:
+        old = contracts.Filters(topic="公交", date="2026-03-02")
+        state = contracts.State(filters=old)
+        chosen = retrieval.resolve(
+            contracts.ChatRequest(message="只看湖畔周刊"), state, ROWS
+        )
+        self.assertEqual([n.id for n in chosen.refs], [41])
+        self.assertEqual(
+            chosen.filters, contracts.Filters("公交", "湖畔周刊", "2026-03-02")
+        )
+        self.assertEqual(state.filters, old)
+        self.assertIsNone(
+            retrieval.resolve(
+                contracts.ChatRequest(message="第二条"), state, ROWS
+            ).filters
+        )
+        self.assertEqual(
+            retrieval.resolve(
+                contracts.ChatRequest(message="列出新闻"), state, ROWS
+            ).filters,
+            contracts.Filters(),
+        )
+
+    # 单轮对照不读取也不覆盖多轮条件和显示顺序。
+    @unittest.skipUnless(hasattr(contracts, "Filters"), "需要 main 的单轮对照接口")
+    def test_single_turn_isolation(self) -> None:
+        self.ask("公交新闻", {83, 41, 64})
+        self.ask("只看湖畔周刊", [41])
+        state = next(iter(sessions.values()))
+        self.assertEqual(
+            state.filters, contracts.Filters(topic="公交", source="湖畔周刊")
+        )
+        self.ask("只看湖畔周刊", [41, 72], single_turn=True)
+        self.assertFalse(self.ask("第二条", [], single_turn=True)["list_updated"])
+        self.assertFalse(self.ask("它呢", [41])["list_updated"])
+        self.assertEqual(state.filters.topic, "公交")
+
+    # 日期范围应可序列化并在跨月时保留两端和天数。
+    def test_date_span(self) -> None:
+        from datetime import date
+
+        self.assertEqual(
+            retrieval.date_filter("近三天", date(2026, 3, 2)), "2026-02-28/2026-03-02"
+        )
+        filters = retrieval.Filters("公交", "", "2026-03-01/2026-03-02")
+        self.assertEqual(
+            [r.id for r in ROWS if retrieval.matches(r, filters)], [83, 41, 72, 15]
+        )
 
     # 无效日期要澄清，日期未知的材料不能进入有时间约束的清单。
     def test_missing_and_bad_dates(self) -> None:

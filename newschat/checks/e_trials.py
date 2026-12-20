@@ -77,7 +77,7 @@ def run(client: TestClient, single: bool) -> list[dict]:
 # 固定语料与本地回答，输出逐轮明细，不能用作正式模型评测。
 def main() -> None:
     with (
-        patch.dict(os.environ, DEEPSEEK_API_KEY=""),
+        patch.dict(os.environ, DEEPSEEK_API_KEY="", NEWSCHAT_DATA_MODE="mock"),
         patch.object(data_service, "list_news", return_value=ROWS),
         TestClient(app) as client,
     ):
