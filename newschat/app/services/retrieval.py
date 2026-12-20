@@ -4,6 +4,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
+from app.core import contracts
 from app.core.contracts import ChatRequest, News, Selection, State
 from app.services.search_index import search
 
@@ -28,12 +29,26 @@ FILLER = re.compile(
 )
 
 
-# 检索条件随会话生命周期保存，与选文和最近三轮自然语言历史相互独立。
+# 兼容尚未同步主分支的课程起步版。合入后统一使用 B 的 Filters。
 @dataclass(frozen=True)
-class Filters:
+class LegacyFilters:
     topic: str = ""
     source: str = ""
-    period: tuple[date, date] | None = None
+    date: str = ""
+
+
+Filters = getattr(contracts, "Filters", LegacyFilters)
+
+
+# 日期与 B 的单日接口保持一致。多日条件保存绝对起止日期，跨日追问不漂移。
+def date_filter(token: str, today: date) -> str:
+    period = period_for(token, today)
+    if not period:
+        return ""
+    start, end = period
+    return (
+        start.isoformat() if start == end else f"{start.isoformat()}/{end.isoformat()}"
+    )
 
 
 # 以北京时间解释相对时间，绝对日期使用与新闻列表接口一致的日期前缀。
@@ -59,22 +74,27 @@ def period_for(token: str, today: date) -> tuple[date, date] | None:
 def matches(row: News, filters: Filters) -> bool:
     if filters.source and row.source.strip() != filters.source:
         return False
-    if filters.period is None:
+    if not filters.date:
         return True
     try:
         published = date.fromisoformat((row.published_at or "")[:10])
     except ValueError:
         return False
-    start, end = filters.period
-    return start <= published <= end
+    start, _, end = filters.date.partition("/")
+    return start <= published.isoformat() <= (end or start)
 
 
 # 识别数据源名称，优先匹配更长的全名。只在库中没有同名源时映射新华网别称。
 def parse_filters(text: str, previous: Filters, rows: list[News]) -> Filters | None:
     sources = {r.source.strip() for r in rows if r.source.strip()}
-    sources.update({"新华社", "新华网", "人民网"})
+    sources.update({"新华社", "新华网", "人民网", "Readhub"})
     name = next(
-        (s for s in sorted(sources, key=lambda s: (-len(s), s)) if s in text), ""
+        (
+            s
+            for s in sorted(sources, key=lambda s: (-len(s), s))
+            if s.casefold() in text.casefold()
+        ),
+        "",
     )
     source = name
     if name in ("新华社", "新华网") and not any(r.source.strip() == name for r in rows):
@@ -83,7 +103,7 @@ def parse_filters(text: str, previous: Filters, rows: list[News]) -> Filters | N
     when = TIME.search(text)
     change = RESET_TOPIC.search(text)
     # 如果来源与日期是唯一的新信息，就继续使用旧主题，不退回全库前三条。
-    cleaned = text.replace(name, "") if name else text
+    cleaned = re.sub(re.escape(name), "", text, flags=re.IGNORECASE) if name else text
     cleaned = cleaned.replace("全部来源", "").replace("不限来源", "")
     topic = FILLER.sub("", NEW_TOPIC.sub("", TIME.sub("", cleaned)))
     modifying = bool(name or clear_source or when)
@@ -91,10 +111,10 @@ def parse_filters(text: str, previous: Filters, rows: list[News]) -> Filters | N
         return None
     if change or (topic and topic != previous.topic) or (not topic and not modifying):
         previous = Filters()
-    period = previous.period
+    period = previous.date
     if when:
         today = datetime.now(timezone(timedelta(hours=8))).date()
-        period = period_for(when.group(), today)
+        period = date_filter(when.group(), today)
     return Filters(
         topic or previous.topic,
         "" if clear_source else source or previous.source,
@@ -145,16 +165,11 @@ def resolve(req: ChatRequest, state: State, rows: list[News]) -> Selection:
     if req.selected_ids:
         return by_ids(req.selected_ids, rows)
     text = unicodedata.normalize("NFKC", req.message).strip()
-    if RESET_TOPIC.search(text):
-        # 明确换题后，即使新主题无命中也不能再以“它”引用旧文章。
-        state.selected_ids.clear()
-        state.display_ids.clear()
-        setattr(state, "_search_filters", Filters())
-    follow = follow_up(text, state, rows)
+    # 未命中的换题不推进状态。只有成功列出新清单后，入口才替换旧编号。
+    follow = None if RESET_TOPIC.search(text) else follow_up(text, state, rows)
     if follow is not None:
         return follow
-    # 仅在当前 State 上附加检索私有数据，避免修改 B 的共享结构和接口。
-    previous = getattr(state, "_search_filters", Filters())
+    previous = getattr(state, "filters", Filters())
     try:
         filters = parse_filters(text, previous, rows)
     except ValueError:
@@ -165,5 +180,9 @@ def resolve(req: ChatRequest, state: State, rows: list[News]) -> Selection:
     refs = search(candidates, filters.topic)
     if not refs:
         return Selection()
-    setattr(state, "_search_filters", filters)
+    if hasattr(Selection, "filters"):
+        # 最新入口由 B 统一提交状态。追问、澄清和空结果不会改写条件。
+        return Selection(refs=refs, replace_list=True, filters=filters)
+    # 仅为起步版入口补齐会话字段，避免分支独立运行时丢失筛选。
+    state.filters = filters
     return Selection(refs=refs, replace_list=True)
