@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from app.core import contracts
 from app.core.contracts import ChatRequest, News, Selection, State
+from app.services import news_heat
 from app.services.search_index import search
 
 ORDINAL = re.compile(r"第\s*([零〇一二两三四五六七八九十百]+|\d+)\s*[条篇则个]")
@@ -21,6 +22,7 @@ DAYS = dict(zip("一二三四五六七八九十", range(1, 11))) | {"两": 2}
 NEW_TOPIC = re.compile(r"换个?话题|换成|改看|换到|换个主题|重新搜索")
 RESET_TOPIC = re.compile(r"换个?话题|换个主题|重新搜索")
 LIST = re.compile(r"清单|热点|新闻|报道|资讯|列出|列举|推荐|最新|哪些")
+HOT_QUERY = re.compile(r"热点|热门|最热")
 FILLER = re.compile(
     r"请问|请|帮我|给我|找一下|搜一下|搜索|查找|查询|关于|有关|相关|"
     r"列出|列举|推荐|只看|只要|仅看|来自|来源为|来源是|看看|有哪些|有什么|"
@@ -177,7 +179,10 @@ def resolve(req: ChatRequest, state: State, rows: list[News]) -> Selection:
     if filters is None:
         return Selection(clarification="请补充新闻关键词或指定清单中的序号。")
     candidates = [r for r in rows if r.summary.strip() and matches(r, filters)]
-    refs = search(candidates, filters.topic)
+    if not filters.topic and HOT_QUERY.search(text):
+        refs = news_heat.pick_hot_distinct(candidates, rows, limit=3)
+    else:
+        refs = search(candidates, filters.topic)
     if not refs:
         return Selection()
     if hasattr(Selection, "filters"):

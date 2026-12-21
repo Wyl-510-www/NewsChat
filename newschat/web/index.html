@@ -6,74 +6,254 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>闻讯 NewsChat · 新闻问答</title>
 <style>
-:root { --ink:#192a40; --muted:#58697e; --line:#dce3eb; --blue:#2251c4; --tint:#edf3ff }
+:root {
+  --ink:#0f172a; --ink-2:#334155; --muted:#64748b;
+  --bg:#f1f4f9; --surface:#ffffff; --subtle:#f8fafc;
+  --line:rgba(15,23,42,.09); --line-strong:rgba(15,23,42,.15);
+  --blue:#2563eb; --blue-dark:#1d4ed8; --tint:#eff6ff; --ring:rgba(37,99,235,.22);
+  --heat:#c2410c; --heat-bg:#fff7ed;
+  --shadow-sm:0 1px 2px rgba(15,23,42,.04);
+  --shadow-md:0 10px 30px -10px rgba(15,23,42,.09), 0 1px 3px rgba(15,23,42,.04);
+}
 * { box-sizing:border-box }
-body { margin:0; color:var(--ink); background:#f4f6fa; font:15px/1.65 system-ui,"PingFang SC","Microsoft Yahei",sans-serif }
-main { width:min(1190px,94%); margin:auto }
+body {
+  margin:0; color:var(--ink);
+  background:radial-gradient(1200px 420px at 18% -10%, rgba(37,99,235,.08), transparent 65%),
+             radial-gradient(900px 360px at 88% -8%, rgba(14,165,233,.06), transparent 60%),
+             var(--bg);
+  font:14.5px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+main { width:min(1320px,95%); margin:auto }
 header, .bar, form, .quick, .meta { display:flex; align-items:center; gap:10px }
-header { height:86px }
-header svg { width:38px }
+header { height:68px; gap:12px }
+header svg { width:36px; height:36px; filter:drop-shadow(0 4px 10px rgba(37,99,235,.22)) }
 h1,h2,h3,p { margin:0 }
-h1 { font-size:23px; letter-spacing:.03em }
-h1 span { font:600 19px system-ui; letter-spacing:-.04em; color:var(--blue) }
-h2 { font-size:18px }
-small,.meta,.status { font-size:13px; color:var(--muted) }
-header small { margin-left:auto }
-.layout { display:grid; grid-template-columns:34% minmax(0,1fr); height:calc(100dvh - 114px); min-height:570px; gap:18px }
-section { display:flex; flex-direction:column; background:white; border:1px solid var(--line); border-radius:18px; overflow:hidden; box-shadow:0 5px 16px #22334f05 }
-.bar { padding:16px 21px; border-bottom:1px solid var(--line); justify-content:space-between }
-.bar .toggle { display:flex; align-items:center; gap:5px; margin-left:auto; font-size:13px; color:var(--muted); cursor:pointer; user-select:none }
-.toggle input { width:15px; height:15px; margin:0; padding:0; flex:none; accent-color:var(--blue) }
+h1 { font-size:21px; font-weight:700; letter-spacing:.02em; display:flex; align-items:baseline; gap:7px }
+h1 span { font:600 16px/1 system-ui; letter-spacing:-.02em; color:var(--blue) }
+h2 { font-size:16px; font-weight:700; letter-spacing:.01em }
+small,.meta,.status { font-size:12.5px; color:var(--muted) }
+
+.layout { display:grid; grid-template-columns:38% minmax(0,1fr); height:calc(100dvh - 86px); min-height:580px; gap:16px }
+section {
+  display:flex; flex-direction:column;
+  background:var(--surface); border:1px solid var(--line); border-radius:20px;
+  overflow:hidden; box-shadow:var(--shadow-md);
+}
+.bar { padding:14px 20px; border-bottom:1px solid var(--line); justify-content:space-between; background:rgba(255,255,255,.9) }
+.bar .toggle { display:none }
+#historyBtn { margin-left:auto }
+.toggle input { width:14px; height:14px; margin:0; padding:0; flex:none; accent-color:var(--blue) }
+
+#historyPanel { display:none; border-bottom:1px solid var(--line); background:var(--subtle); padding:12px 20px 14px; max-height:230px; overflow:auto }
+#historyPanel.open { display:block }
+.history-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:9px; font-size:12.5px; color:var(--muted) }
+.history-head button { font-size:12px; padding:4px 10px; border-radius:8px }
+.history-list { display:flex; flex-direction:column; gap:7px }
+.history-item {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding:9px 12px; border:1px solid var(--line); border-radius:12px;
+  background:var(--surface); cursor:pointer; text-align:left;
+  transition:border-color .15s, background .15s, transform .15s;
+}
+.history-item:hover, .history-item.active { border-color:rgba(37,99,235,.4); background:var(--tint) }
+.history-main { min-width:0; flex:1 }
+.history-title { font-size:13.5px; font-weight:600; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.history-meta { font-size:12px; color:var(--muted); margin-top:2px }
+.history-del { flex:none; border:none; background:transparent; color:var(--muted); font-size:16px; padding:2px 7px; border-radius:7px; line-height:1 }
+.history-del:hover { background:#fee2e2; color:#b91c1c; border-color:transparent }
+
 button, input, select { font:inherit; color:inherit }
-button { border:1px solid var(--line); border-radius:9px; background:white; font-size:14px; padding:6px 12px; cursor:pointer }
-button:hover:not(:disabled),button[aria-pressed=true] { background:var(--tint); border-color:#9ab6f3; color:var(--blue) }
+button {
+  border:1px solid var(--line); border-radius:10px; background:var(--surface);
+  font-size:13.5px; font-weight:500; padding:6px 12px; cursor:pointer;
+  transition:background .15s, border-color .15s, color .15s, box-shadow .15s, transform .12s;
+}
+button:hover:not(:disabled) { background:var(--subtle); border-color:var(--line-strong); color:var(--ink) }
+button[aria-pressed=true] { background:var(--tint); border-color:rgba(37,99,235,.45); color:var(--blue) }
 button:disabled { opacity:.55; cursor:wait }
-.filters { display:grid; grid-template-columns:minmax(0,1fr) 108px 96px; gap:7px; padding:12px 21px; border-bottom:1px solid var(--line) }
-.filters input, .filters select { width:100%; min-width:0; border:1px solid var(--line); border-radius:9px; padding:6px 9px; background:white; font-size:14px }
-.filters input:focus, .filters select:focus { outline:2px solid #9ab6f3; outline-offset:-2px; border-color:var(--blue) }
-#list, #thread { overflow:auto; flex:1; min-height:0; padding:0 21px }
-#list button { width:100%; display:block; margin:12px 0; padding:14px; text-align:left }
-#list button.hit { border-color:var(--blue); box-shadow:0 0 0 2px #9ab6f3 }
-#list .summary { padding:12px 0 }
-.meta { justify-content:space-between }
-.meta span, .mode { color:var(--blue); background:var(--tint); font-size:12px; padding:2px 8px; border-radius:6px }
-strong { display:block; margin:6px 0 3px; font-size:16px }
+
+.filters { display:grid; grid-template-columns:minmax(0,1fr) 104px 96px; gap:8px; padding:11px 18px; border-bottom:1px solid var(--line); background:var(--surface) }
+.filters input, .filters select {
+  width:100%; min-width:0; border:1px solid var(--line); border-radius:10px;
+  padding:7px 10px; background:var(--subtle); font-size:13.5px;
+  transition:background .15s, border-color .15s, box-shadow .15s;
+}
+.filters input:focus, .filters select:focus {
+  outline:none; background:var(--surface); border-color:var(--blue); box-shadow:0 0 0 3px var(--ring);
+}
+
+.sortbar {
+  display:flex; align-items:center; gap:4px;
+  padding:8px 18px; border-bottom:1px solid var(--line); background:var(--surface);
+}
+.sortbar button {
+  padding:5px 14px; font-size:13px; border-radius:999px; border-color:transparent;
+  background:transparent; color:var(--muted);
+}
+.sortbar button:hover:not(:disabled) { background:var(--subtle); color:var(--ink) }
+.sortbar button[aria-pressed=true] {
+  background:var(--ink); color:white; border-color:var(--ink); box-shadow:0 2px 6px rgba(15,23,42,.16);
+}
+
+#list, #thread { overflow:auto; flex:1; min-height:0; padding:0 18px; scrollbar-width:thin; scrollbar-color:rgba(100,116,139,.28) transparent }
+#list::-webkit-scrollbar, #thread::-webkit-scrollbar { width:6px; height:6px }
+#list::-webkit-scrollbar-thumb, #thread::-webkit-scrollbar-thumb { background:rgba(100,116,139,.25); border-radius:999px }
+#list::-webkit-scrollbar-thumb:hover, #thread::-webkit-scrollbar-thumb:hover { background:rgba(100,116,139,.42) }
+
+#list { padding-block:8px; background:#fafbfd }
+#list button {
+  width:100%; display:block; margin:10px 0; padding:14px 16px; text-align:left;
+  border-radius:14px; border:1px solid var(--line); background:var(--surface);
+  box-shadow:var(--shadow-sm);
+}
+#list button:hover:not(:disabled) {
+  transform:translateY(-1px); border-color:rgba(37,99,235,.32);
+  box-shadow:0 6px 18px -8px rgba(15,23,42,.14); background:var(--surface);
+}
+#list button[aria-pressed=true] {
+  background:var(--tint); border-color:var(--blue);
+  box-shadow:0 0 0 2px var(--ring); color:var(--ink);
+}
+#list button.hit { border-color:var(--blue); box-shadow:0 0 0 3px var(--ring) }
+#list .summary { padding:8px 0 0; font-size:13.5px; line-height:1.68; color:var(--ink-2); font-weight:400 }
+#list .summary.collapsed { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; -webkit-mask-image:linear-gradient(180deg,#000 56%,transparent); mask-image:linear-gradient(180deg,#000 56%,transparent) }
+.summary-toggle { display:inline-block; margin-top:6px; font-size:12.5px; font-weight:600; color:var(--blue); cursor:pointer }
+.summary-toggle:hover { text-decoration:underline }
+
+.meta { justify-content:space-between; font-weight:600; color:var(--ink-2) }
+.meta span, .mode { color:var(--blue); background:var(--tint); font-size:12px; font-weight:600; padding:2px 9px; border-radius:999px }
+.meta .detail-link { background:var(--subtle); color:var(--blue); border:1px solid rgba(37,99,235,.15); padding:2px 9px; font-weight:600; cursor:pointer; transition:background .15s, border-color .15s }
+.meta .detail-link:hover { background:var(--tint); border-color:rgba(37,99,235,.35) }
+
+.article-stats { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; color:var(--muted); margin-top:7px }
+.article-stats .heat { color:var(--heat); background:var(--heat-bg); padding:2px 8px; border-radius:999px; font-weight:600 }
+strong { display:block; margin:7px 0 2px; font-size:15.5px; font-weight:700; line-height:1.45; color:var(--ink) }
 .summary { color:var(--muted) }
-.status { padding:12px 21px; border-top:1px solid var(--line) }
-#range, #scope { padding:9px 21px 0; color:var(--blue); background:#f7f9fd; font-size:13px }
-#scope { padding:3px 21px 9px; color:var(--muted) }
-#thread { display:flex; flex-direction:column; gap:18px; padding-block:19px; overflow-wrap:anywhere }
-#welcome { text-align:center; margin:auto; padding:12px; color:var(--muted) }
-#welcome svg { width:88px }
-h3 { font-size:22px; color:var(--ink); margin:6px 0 }
-.question { align-self:flex-end; max-width:90%; padding:9px 15px; border-radius:16px 16px 4px; background:var(--blue); color:white }
-.reply p { white-space:pre-wrap; margin:7px 0; line-height:1.85 }
-.reply small { display:block; margin:4px 0 }
-.reply small.ref { cursor:pointer }
-.reply small.ref:hover { color:var(--blue) }
-.reply a { color:var(--blue); text-decoration:none }
+.status { display:none }
+#range, #scope { display:none }
+
+#thread { display:flex; flex-direction:column; gap:18px; padding:20px 24px; overflow-wrap:anywhere; background:linear-gradient(180deg,#ffffff 0%,#fbfcfe 100%) }
+#welcome { text-align:center; margin:auto; padding:24px 16px; max-width:420px; color:var(--muted) }
+#welcome svg { width:84px; margin-bottom:8px }
+h3 { font-size:21px; font-weight:700; color:var(--ink); margin:6px 0 8px; letter-spacing:-.01em }
+#welcome p { font-size:14px; line-height:1.7; color:var(--muted) }
+
+.question {
+  align-self:flex-end; max-width:82%; padding:10px 16px;
+  border-radius:18px 18px 4px 18px;
+  background:linear-gradient(135deg,var(--blue),var(--blue-dark));
+  color:white; font-size:14.5px; line-height:1.6;
+  box-shadow:0 4px 14px -4px rgba(37,99,235,.45);
+}
+.reply {
+  align-self:flex-start; width:100%; max-width:94%;
+  padding:15px 18px; border-radius:16px;
+  background:var(--surface); border:1px solid var(--line);
+  box-shadow:var(--shadow-sm);
+}
+.reply p { white-space:pre-wrap; margin:7px 0; line-height:1.8 }
+.reply .md { margin:10px 0 8px; line-height:1.8; color:var(--ink) }
+.reply .md h4 { margin:14px 0 6px; font-size:15.5px; font-weight:700; color:var(--ink) }
+.reply .md h4:first-child { margin-top:2px }
+.reply .md p { margin:6px 0; white-space:pre-wrap; line-height:1.8; color:var(--ink-2) }
+.reply .md ul, .reply .md ol { margin:6px 0; padding-left:20px; color:var(--ink-2) }
+.reply .md li { margin:4px 0; line-height:1.75 }
+.reply .md strong { display:inline; margin:0; font-size:inherit; font-weight:700; color:var(--ink) }
+.reply .md .cite {
+  display:inline-block; margin:0 2px; padding:0 6px; font-size:11.5px; font-weight:600;
+  line-height:1.55; color:var(--blue); background:var(--tint); border-radius:5px;
+  cursor:pointer; vertical-align:baseline; transition:background .15s;
+}
+.reply .md .cite:hover { background:#dbeafe }
+.reply small { display:block; margin:5px 0; font-size:12.5px; color:var(--muted) }
+.reply small.ref {
+  cursor:pointer; padding:4px 8px; border-radius:8px; background:var(--subtle);
+  border:1px solid transparent; transition:border-color .15s, background .15s;
+}
+.reply small.ref:hover { background:var(--tint); border-color:rgba(37,99,235,.22); color:var(--blue) }
+.reply a { color:var(--blue); text-decoration:none; font-weight:500 }
 .reply a:hover { text-decoration:underline }
-footer { padding:14px 21px 20px; border-top:1px solid var(--line) }
-.quick { flex-wrap:wrap; gap:7px; margin-bottom:12px }
-.quick button { font-size:13px; border-radius:18px }
-form { border:1px solid #bac7db; padding:7px; border-radius:13px }
-form:focus-within { border-color:var(--blue) }
-form input { flex:1; border:none; outline:none; min-width:0; padding:6px }
-form button { color:white; background:var(--blue); border:0; padding:9px 19px }
-#error { color:#a6332c; font-size:14px }
+
+footer { padding:14px 22px 18px; border-top:1px solid var(--line); background:var(--surface) }
+.quick { flex-wrap:wrap; gap:8px; margin-bottom:11px }
+.quick button {
+  font-size:13px; border-radius:999px; padding:5px 13px;
+  background:var(--subtle); border:1px solid var(--line); color:var(--ink-2);
+}
+.quick button:hover:not(:disabled) { background:var(--tint); border-color:rgba(37,99,235,.35); color:var(--blue) }
+form {
+  border:1px solid var(--line-strong); padding:6px 6px 6px 12px; border-radius:14px;
+  background:var(--subtle); transition:background .15s, border-color .15s, box-shadow .15s;
+}
+form:focus-within { background:var(--surface); border-color:var(--blue); box-shadow:0 0 0 3px var(--ring) }
+form input { flex:1; border:none; outline:none; min-width:0; padding:6px 4px; background:transparent; font-size:14.5px }
+form button {
+  color:white; background:linear-gradient(135deg,var(--blue),var(--blue-dark));
+  border:0; border-radius:10px; padding:8px 20px; font-weight:600;
+  box-shadow:0 3px 10px -2px rgba(37,99,235,.45);
+}
+form button:hover:not(:disabled) { background:var(--blue-dark); color:white; transform:translateY(-1px) }
+#error { color:#b91c1c; font-size:13px; margin-top:6px }
+#toast {
+  position:fixed; top:18px; left:50%; transform:translate(-50%,-12px); z-index:60;
+  padding:9px 18px; border-radius:999px; font-size:13.5px; font-weight:500;
+  background:#0f172a; color:white; box-shadow:0 10px 28px rgba(15,23,42,.22);
+  opacity:0; pointer-events:none; transition:opacity .2s, transform .2s;
+  max-width:min(560px,90vw); text-align:center;
+}
+#toast.show { opacity:1; transform:translate(-50%,0) }
+#toast.err { background:#b91c1c }
+
+#detailModal { position:fixed; inset:0; z-index:50; display:none; align-items:center; justify-content:center; padding:20px; background:rgba(15,23,42,.45); backdrop-filter:blur(4px) }
+#detailModal.open { display:flex }
+.detail-dialog {
+  width:min(780px,100%); max-height:86dvh; display:flex; flex-direction:column;
+  background:var(--surface); border-radius:20px; border:1px solid var(--line);
+  box-shadow:0 24px 60px rgba(15,23,42,.24); overflow:hidden;
+}
+.detail-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; padding:20px 24px 16px; border-bottom:1px solid var(--line) }
+.detail-kicker { font-size:12px; font-weight:700; color:var(--blue); letter-spacing:.04em; margin-bottom:4px }
+.detail-title { font-size:20px; font-weight:700; line-height:1.4; color:var(--ink) }
+.detail-close { flex:none; border:none; background:var(--subtle); color:var(--muted); font-size:20px; line-height:1; width:32px; height:32px; padding:0; border-radius:999px; cursor:pointer }
+.detail-close:hover { background:#e2e8f0; color:var(--ink) }
+.detail-body { padding:18px 24px 24px; overflow:auto; display:flex; flex-direction:column; gap:18px }
+.detail-meta { display:flex; flex-wrap:wrap; align-items:center; gap:10px; font-size:13px; color:var(--muted) }
+.detail-meta .src { color:var(--blue); font-weight:600 }
+.detail-meta .heat { color:var(--heat); background:var(--heat-bg); padding:2px 9px; border-radius:999px; font-weight:600 }
+.detail-origin { margin-left:auto; color:var(--blue); text-decoration:none; font-weight:600; padding:3px 10px; border-radius:999px; background:var(--tint) }
+.detail-origin:hover { background:#dbeafe; text-decoration:none }
+.detail-stats { display:grid; grid-template-columns:1fr 1fr; gap:12px }
+.detail-stat { border:1px solid var(--line); border-radius:14px; padding:13px 16px; background:var(--subtle) }
+.detail-stat strong { margin:0 0 2px; font-size:18px; color:var(--ink) }
+.detail-stat span { font-size:12px; color:var(--muted) }
+.detail-sec h4 { margin:0 0 9px; font-size:13.5px; font-weight:700; color:var(--ink) }
+.detail-summary { margin:0; font-size:14.5px; line-height:1.82; color:var(--ink-2); white-space:pre-wrap }
+.detail-tags-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px }
+.detail-tags { display:flex; flex-wrap:wrap; gap:7px }
+.detail-tag { font-size:12.5px; color:var(--ink-2); background:var(--subtle); border:1px solid var(--line); border-radius:999px; padding:3px 11px }
+.similar-list { display:flex; flex-direction:column; gap:9px }
+.similar-item {
+  border:1px solid var(--line); border-radius:13px; padding:12px 15px;
+  background:var(--surface); cursor:pointer; text-align:left;
+  transition:border-color .15s, background .15s, transform .12s;
+}
+.similar-item:hover { border-color:rgba(37,99,235,.35); background:var(--tint); transform:translateY(-1px) }
+.similar-item-title { font-size:14.5px; font-weight:700; color:var(--ink); line-height:1.45 }
+.similar-item-meta { margin-top:5px; font-size:12px; color:var(--muted); display:flex; flex-wrap:wrap; gap:10px }
+
 @media(max-width:780px) {
-  header { height:68px }
+  header { height:58px }
   .layout { display:flex; flex-direction:column; height:auto; padding-bottom:14px; gap:12px }
   .filters { grid-template-columns:1fr 1fr; padding:10px 12px }
   .filters input { grid-column:1 / -1 }
-  #list { display:flex; flex:auto; gap:10px; padding:0 12px }
-  #list button { min-width:85%; margin:8px 0; padding:10px }
+  #list { display:flex; flex:auto; gap:10px; padding:4px 12px }
+  #list button { min-width:85%; margin:8px 0; padding:12px }
   .bar,footer { padding:12px }
-  .status { padding:7px 12px }
-  #range, #scope { padding-inline:12px }
-  #thread { flex:auto; min-height:220px; max-height:55dvh; padding:12px }
-  .quick button { padding:4px 8px }
-  header small { font-size:12px }
+  .status { padding:8px 12px }
+  #thread { flex:auto; min-height:240px; max-height:55dvh; padding:14px }
+  .quick button { padding:4px 10px }
+  .detail-stats, .detail-tags-grid { grid-template-columns:1fr }
 }
 </style>
 </head>
@@ -86,13 +266,12 @@ form button { color:white; background:var(--blue); border:0; padding:9px 19px }
       <path d="M14 15H26M14 20H22" stroke="#2251c4" stroke-width="2.5"/>
     </svg>
     <h1>闻讯 <span>NewsChat</span></h1>
-    <small>课程联调 · 虚构样本</small>
   </header>
   <div class="layout">
     <section aria-label="新闻列表">
       <div class="bar"><h2>新闻速览</h2><button id="collect">更新新闻</button></div>
       <div class="filters" role="search" aria-label="左栏筛选（只影响列表展示，不改问答检索）">
-        <input id="filterQ" type="search" maxlength="60" placeholder="搜索标题或摘要" aria-label="搜索新闻">
+        <input id="filterQ" type="search" autocomplete="off" maxlength="60" placeholder="搜索标题或摘要" aria-label="搜索新闻">
         <select id="filterSource" aria-label="按来源筛选"><option value="">全部来源</option></select>
         <select id="filterRange" aria-label="按时间筛选">
           <option value="">全部时间</option>
@@ -102,6 +281,10 @@ form button { color:white; background:var(--blue); border:0; padding:9px 19px }
           <option value="30">近 30 天</option>
         </select>
       </div>
+      <div class="sortbar" aria-label="新闻排序">
+        <button id="sortLatest" aria-pressed="true">最新</button>
+        <button id="sortHot" aria-pressed="false">最热</button>
+      </div>
       <div id="list"></div>
       <div class="status" role="status" id="status">正在加载新闻…</div>
     </section>
@@ -109,7 +292,15 @@ form button { color:white; background:var(--blue); border:0; padding:9px 19px }
       <div class="bar">
         <h2>新闻问答</h2>
         <label class="toggle" title="勾选后每次提问都不读取旧清单和历史，用于单轮对照实验"><input id="singleTurn" type="checkbox"> 单轮对照</label>
-        <button id="reset">新对话</button>
+        <button id="historyBtn" type="button" aria-expanded="false">历史对话</button>
+        <button id="reset" type="button">新对话</button>
+      </div>
+      <div id="historyPanel" aria-label="历史对话列表">
+        <div class="history-head">
+          <span id="historyCount">历史对话</span>
+          <button id="clearHistory" type="button">清空历史</button>
+        </div>
+        <div id="historyList" class="history-list"></div>
       </div>
       <div id="range">左栏筛选 · 只影响列表展示，不改问答检索 · 关键词：无　来源：全部　时间：全部　对话：多轮</div>
       <div id="scope">当前清单 · 尚未列出新闻</div>
@@ -123,17 +314,16 @@ form button { color:white; background:var(--blue); border:0; padding:9px 19px }
             <path d="M66 51H86" stroke="white" stroke-linecap="round" stroke-dasharray="1 8" stroke-width="4"/>
           </svg>
           <h3>今天想了解哪条新闻？</h3>
-          <p>从“列出三条新闻”开始，再按序号追问或对比。</p>
+          <p>直接提问今日热点、按来源检索动态，或点选左侧新闻发起多轮追问与对比。</p>
         </div>
       </div>
       <footer>
         <div class="quick">
-          <button>列出三条新闻</button>
-          <button>第二条说了什么</button>
-          <button>它和第一条有什么不同</button>
+          <button type="button">今天有哪些热点新闻？</button>
+          <button type="button">新华社今天发了哪些新闻？</button>
         </div>
-        <form>
-          <input id="message" aria-label="输入问题" maxlength="2000" placeholder="输入问题，按回车发送" required>
+        <form autocomplete="off">
+          <input id="message" name="chat_query" autocomplete="off" aria-label="输入问题" maxlength="2000" placeholder="输入问题，按回车发送" required>
           <button>发送</button>
         </form>
         <div id="error" role="alert"></div>
@@ -141,6 +331,19 @@ form button { color:white; background:var(--blue); border:0; padding:9px 19px }
     </section>
   </div>
 </main>
+<div id="detailModal" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+  <div class="detail-dialog">
+    <div class="detail-head">
+      <div>
+        <div class="detail-kicker">新闻详情</div>
+        <h3 id="detailTitle" class="detail-title">正在加载…</h3>
+      </div>
+      <button id="detailClose" class="detail-close" type="button" aria-label="关闭详情">×</button>
+    </div>
+    <div id="detailBody" class="detail-body"></div>
+  </div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
 <script>
 const byId = id => document.getElementById(id);
 const thread = byId('thread'), welcome = byId('welcome'), input = byId('message');
@@ -148,8 +351,38 @@ const modes = {local:'本地材料', model:'模型回答', clarify:'等待澄清
 const ranges = {'1':'今天', '3':'近 3 天', '7':'近 7 天', '30':'近 30 天'};
 const updateLabels = {mock:'模拟更新', partial:'部分来源更新', failed:'采集失败'};
 let conversation, busy = false, allNews = [], lastSuccess = null, selectedIds = [];
-// 普通请求 20 秒超时；问答要等后端模型预算（DEEPSEEK_TIMEOUT_SECONDS 最大 120 秒）加检索与传输，单独放宽到 135 秒。
-const DEFAULT_TIMEOUT = 20000, CHAT_TIMEOUT = 135000;
+let newsSort = 'latest';
+const expandedIds = new Set();
+const HISTORY_KEY = 'newschat_conversations_v1', MAX_HISTORY = 30;
+let historyItems = [], activeHistoryKey = null;
+
+function loadHistory() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+    historyItems = Array.isArray(raw) ? raw.filter(item => item && item.key && Array.isArray(item.turns)) : [];
+  } catch (error) {
+    historyItems = [];
+  }
+}
+function saveHistory() {
+  try { localStorage.setItem(HISTORY_KEY, JSON.stringify(historyItems.slice(0, MAX_HISTORY))); } catch (error) { /* 隐私模式忽略 */ }
+}
+function formatHistoryTime(ts) {
+  const d = new Date(ts || Date.now());
+  const pad = n => String(n).padStart(2, '0');
+  return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+loadHistory();
+// 普通请求 20 秒超时；采集可能等待备用源超时单独放宽到 60 秒；问答放宽到 135 秒。
+const DEFAULT_TIMEOUT = 20000, COLLECT_TIMEOUT = 60000, CHAT_TIMEOUT = 135000;
+let toastTimer = null;
+function showToast(text, isError = false) {
+  const el = byId('toast');
+  el.textContent = text;
+  el.className = 'show' + (isError ? ' err' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, 3600);
+}
 
 // 只在采集成功后记录“上次成功更新”时间（放在 sessionStorage，刷新页面后还能看到）。
 function rememberSuccess(date) {
@@ -271,7 +504,15 @@ function showRange() {
   byId('range').textContent = '左栏筛选 · 只影响列表展示，不改问答检索 · 关键词：' + (keyword || '无') + '　来源：' + (source || '全部') + '　时间：' + (days ? ranges[days] : '全部') + '　对话：' + chatMode;
 }
 
-// 画出左侧新闻卡片，并按接口返回顺序显示编号。
+// 左栏排序独立于问答清单；未知发布时间置后，同热度时优先最新。
+function sortedNews(items) {
+  const time = row => Date.parse(row.published_at || '') || 0;
+  return items.slice().sort((a, b) =>
+    (newsSort === 'hot' ? (b.heat || 0) - (a.heat || 0) : 0)
+    || time(b) - time(a) || a.id - b.id);
+}
+
+// 画出新闻卡片、发布时间及站内热度，使用稳定 ID 保留所选材料。
 function renderList(items) {
   const list = byId('list');
   list.replaceChildren();
@@ -284,8 +525,49 @@ function renderList(items) {
     card.setAttribute('aria-pressed', String(selectedIds.includes(row.id)));
     card.dataset.id = row.id;
     const meta = element('div', row.source, 'meta');
-    meta.append(element('span', 'ID ' + row.id));
-    card.append(meta, element('strong', row.title), element('div', row.summary, 'summary'));
+    const detailBtn = element('span', '详情', 'detail-link');
+    detailBtn.setAttribute('role', 'button');
+    detailBtn.tabIndex = 0;
+    const triggerDetail = event => {
+      event.stopPropagation();
+      event.preventDefault();
+      openDetail(row.id);
+    };
+    detailBtn.onclick = triggerDetail;
+    detailBtn.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') triggerDetail(event); };
+    meta.append(detailBtn);
+    const stats = element('div', '', 'article-stats');
+    const published = row.published_at ? new Date(row.published_at) : null;
+    stats.append(element('span', published && !Number.isNaN(published.getTime()) ? published.toLocaleString('zh-CN', {hour12:false}) : '发布时间未知'));
+    const related = Number(row.related_count || 1);
+    const heatText = '热度 ' + Number(row.heat ?? 1).toFixed(1) + (related > 1 ? ' · ' + related + '篇关联' : '');
+    stats.append(element('span', heatText, 'heat'));
+    const summaryText = String(row.summary || '');
+    const needsClamp = summaryText.length > 72;
+    const isExpanded = expandedIds.has(row.id);
+    const summaryEl = element('div', summaryText, 'summary' + (needsClamp && !isExpanded ? ' collapsed' : ''));
+    card.append(meta, element('strong', row.title), stats, summaryEl);
+    if (needsClamp) {
+      const toggle = element('span', isExpanded ? '收起' : '查看全部', 'summary-toggle');
+      toggle.setAttribute('role', 'button');
+      toggle.tabIndex = 0;
+      const flip = event => {
+        event.stopPropagation();
+        event.preventDefault();
+        if (expandedIds.has(row.id)) {
+          expandedIds.delete(row.id);
+          summaryEl.classList.add('collapsed');
+          toggle.textContent = '查看全部';
+        } else {
+          expandedIds.add(row.id);
+          summaryEl.classList.remove('collapsed');
+          toggle.textContent = '收起';
+        }
+      };
+      toggle.onclick = flip;
+      toggle.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') flip(event); };
+      card.append(toggle);
+    }
     card.onclick = () => {
       const selected = selectedIds.includes(row.id);
       if (!selected && selectedIds.length >= 3) {
@@ -293,7 +575,7 @@ function renderList(items) {
         return;
       }
       selectedIds = selected ? selectedIds.filter(id => id !== row.id) : selectedIds.concat(row.id);
-      card.setAttribute('aria-pressed', String(!selected));
+      renderList(sortedNews(filteredNews()));
       setStatus(selectionStatus());
     };
     list.append(card);
@@ -302,7 +584,7 @@ function renderList(items) {
 
 // 应用筛选并刷新列表、范围提示与状态栏；筛选只影响左侧列表，提问仍需点选或直接问。
 function applyFilters() {
-  const items = filteredNews();
+  const items = sortedNews(filteredNews());
   const visible = new Set(items.map(row => row.id));
   const dropped = selectedIds.filter(id => !visible.has(id));
   selectedIds = selectedIds.filter(id => visible.has(id));
@@ -338,17 +620,84 @@ function highlightCard(id) {
   setTimeout(() => card.classList.remove('hit'), 1400);
 }
 
-// 用后端返回的清单更新序号范围，单独列出本轮实际引用。
-function showAnswer(message, result) {
-  conversation = result.conversation_id;
+// 安全渲染行内加粗（**文本**）与可点击的 [ID] 引用角标，全程使用 DOM API 防止 XSS。
+function appendInline(parent, text) {
+  const token = /(\*\*[^*\n]+?\*\*|\[\d+\])/g;
+  let last = 0, match;
+  while ((match = token.exec(text)) !== null) {
+    if (match.index > last) parent.append(document.createTextNode(text.slice(last, match.index)));
+    const part = match[0];
+    if (part.startsWith('**') && part.endsWith('**')) {
+      parent.append(element('strong', part.slice(2, -2)));
+    } else {
+      const id = part.slice(1, -1);
+      const cite = element('span', part, 'cite');
+      cite.title = '点击在左侧定位新闻 ' + id;
+      cite.onclick = () => highlightCard(id);
+      parent.append(cite);
+    }
+    last = token.lastIndex;
+  }
+  if (last < text.length) parent.append(document.createTextNode(text.slice(last)));
+}
+
+// 安全渲染轻量 Markdown（小标题、无序/有序列表、段落、加粗与行内引用）。
+function renderMarkdown(text) {
+  const box = element('div', '', 'md');
+  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+  let listEl = null, listTag = '', paraLines = [];
+  const flushPara = () => {
+    if (!paraLines.length) return;
+    const p = element('p', '');
+    appendInline(p, paraLines.join('\n'));
+    box.append(p);
+    paraLines = [];
+  };
+  const flushList = () => { listEl = null; listTag = ''; };
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) { flushPara(); flushList(); continue; }
+    const heading = line.match(/^#{1,4}\s+(.+)$/);
+    if (heading) {
+      flushPara(); flushList();
+      const h = element('h4', '');
+      appendInline(h, heading[1]);
+      box.append(h);
+      continue;
+    }
+    const ul = line.match(/^[-*•]\s+(.+)$/);
+    const ol = !ul && line.match(/^\d+[.、]\s+(.+)$/);
+    if (ul || ol) {
+      flushPara();
+      const tag = ul ? 'ul' : 'ol';
+      if (!listEl || listTag !== tag) {
+        listEl = document.createElement(tag);
+        listTag = tag;
+        box.append(listEl);
+      }
+      const li = document.createElement('li');
+      appendInline(li, (ul || ol)[1]);
+      listEl.append(li);
+      continue;
+    }
+    flushList();
+    paraLines.push(line);
+  }
+  flushPara();
+  return box;
+}
+
+// 把一轮问答渲染到对话区（实时回答与历史回看共用）。
+function appendTurnDom(message, result) {
   welcome.remove();
-  byId('scope').textContent = '当前清单 · ' + (result.display_ids.map((id, i) => (i+1) + '. ID ' + id).join('　') || '尚未列出新闻');
+  const displayIds = Array.isArray(result.display_ids) ? result.display_ids : [];
+  byId('scope').textContent = '当前清单 · ' + (displayIds.map((id, i) => (i+1) + '. ID ' + id).join('　') || '尚未列出新闻');
   const reply = element('div', '', 'reply');
-  reply.append(element('span', modes[result.mode] || result.mode, 'mode'), element('p', result.answer));
+  reply.append(element('span', modes[result.mode] || result.mode, 'mode'), renderMarkdown(result.answer));
   // 后端 list_updated 直接标出本轮是否替换了当前清单，评测记录照此填“是/否”，不要靠 ID 是否变化推断。
   if (typeof result.list_updated === 'boolean') reply.append(element('small', result.list_updated ? '本轮清单：已更新' : '本轮清单：未更新'));
   if (result.fallback_reason) reply.append(element('small', '回退原因：' + result.fallback_reason));
-  for (const ref of result.references) {
+  for (const ref of (result.references || [])) {
     const line = element('small', '', 'ref');
     line.append(document.createTextNode('引用 [' + ref.id + '] ' + ref.source + ' · '));
     const link = element('a', ref.title);
@@ -364,6 +713,78 @@ function showAnswer(message, result) {
   }
   thread.append(element('div', message, 'question'), reply);
   thread.scrollTop = thread.scrollHeight;
+}
+
+// 保存本轮问答到历史对话，并刷新历史列表。
+function recordTurn(message, result) {
+  let item = activeHistoryKey ? historyItems.find(x => x.key === activeHistoryKey) : null;
+  if (!item) {
+    activeHistoryKey = result.conversation_id || ('chat_' + Date.now());
+    item = {key: activeHistoryKey, id: result.conversation_id, title: message.slice(0, 36), updatedAt: Date.now(), turns: []};
+    historyItems.unshift(item);
+  } else {
+    item.id = result.conversation_id;
+    item.updatedAt = Date.now();
+    historyItems = [item, ...historyItems.filter(x => x.key !== item.key)];
+  }
+  item.turns.push({message, result});
+  historyItems = historyItems.slice(0, MAX_HISTORY);
+  saveHistory();
+  renderHistory();
+}
+
+// 渲染历史对话面板，支持点击切换回看/续聊与删除。
+function renderHistory() {
+  const btn = byId('historyBtn');
+  const count = historyItems.length;
+  btn.textContent = count ? '历史对话 (' + count + ')' : '历史对话';
+  byId('historyCount').textContent = count ? '共 ' + count + ' 条历史对话（点击可回看或继续追问）' : '暂无历史对话';
+  byId('clearHistory').style.display = count ? '' : 'none';
+  const list = byId('historyList');
+  list.replaceChildren();
+  if (!count) return;
+  for (const item of historyItems) {
+    const row = element('div', '', 'history-item' + (item.key === activeHistoryKey ? ' active' : ''));
+    const main = element('div', '', 'history-main');
+    main.append(
+      element('div', item.title || '未命名对话', 'history-title'),
+      element('div', formatHistoryTime(item.updatedAt) + ' · 共 ' + item.turns.length + ' 轮' + (item.key === activeHistoryKey ? ' · 当前' : ''), 'history-meta')
+    );
+    const del = element('button', '×', 'history-del');
+    del.type = 'button';
+    del.title = '删除这条历史对话';
+    del.onclick = event => {
+      event.stopPropagation();
+      historyItems = historyItems.filter(x => x.key !== item.key);
+      if (activeHistoryKey === item.key) {
+        activeHistoryKey = null;
+        conversation = undefined;
+        thread.replaceChildren(welcome);
+        byId('scope').textContent = '当前清单 · 尚未列出新闻';
+      }
+      saveHistory();
+      renderHistory();
+    };
+    row.onclick = () => {
+      activeHistoryKey = item.key;
+      conversation = item.id;
+      thread.replaceChildren();
+      for (const turn of item.turns) appendTurnDom(turn.message, turn.result);
+      byId('historyPanel').classList.remove('open');
+      byId('historyBtn').setAttribute('aria-expanded', 'false');
+      renderHistory();
+      setStatus('已切换到历史对话（共 ' + item.turns.length + ' 轮）。');
+    };
+    row.append(main, del);
+    list.append(row);
+  }
+}
+
+// 用后端返回的清单更新序号范围，单独列出本轮实际引用。
+function showAnswer(message, result) {
+  conversation = result.conversation_id;
+  appendTurnDom(message, result);
+  recordTurn(message, result);
 }
 
 // 快捷问题直接演示指代流程，手动提交时才附加选文；勾选“单轮对照”时不读取旧清单与历史。
@@ -391,6 +812,15 @@ function ask(text, manual) {
 byId('filterQ').oninput = () => applyFilters();
 byId('filterSource').onchange = () => applyFilters();
 byId('filterRange').onchange = () => applyFilters();
+// 切换左侧排序不重置问答清单或已选择的新闻。
+function setSort(value) {
+  newsSort = value;
+  byId('sortLatest').setAttribute('aria-pressed', String(value === 'latest'));
+  byId('sortHot').setAttribute('aria-pressed', String(value === 'hot'));
+  applyFilters();
+}
+byId('sortLatest').onclick = () => setSort('latest');
+byId('sortHot').onclick = () => setSort('hot');
 // 切换单轮/多轮时刷新范围提示，并清空当前对话，避免两种模式的上下文混在一起。
 byId('singleTurn').onchange = () => {
   showRange();
@@ -399,17 +829,23 @@ byId('singleTurn').onchange = () => {
 document.querySelector('form').onsubmit = event => { event.preventDefault(); ask(input.value, true); };
 document.querySelectorAll('.quick button').forEach(button => button.onclick = () => ask(button.textContent, false));
 byId('collect').onclick = () => run(async () => {
+  const btn = byId('collect');
+  btn.textContent = '更新中…';
   let result;
   try {
-    result = await request('collect', {});
+    result = await request('collect', {}, COLLECT_TIMEOUT);
   } catch (error) {
     const base = '更新失败：' + (error.message || '请稍后重试');
     setStatus(base + (lastSuccess ? keepTail(base) : ''));
+    showToast(base, true);
     throw error;
+  } finally {
+    btn.textContent = '更新新闻';
   }
   const sources = Array.isArray(result.sources) ? result.sources.filter(Boolean) : [];
   const failed = sources.filter(item => item.ok === false);
-  let line = (updateLabels[result.mode] || '更新完成') + ' · 新增 ' + (result.added || 0) + ' 篇，重复 ' + (result.duplicates || 0) + ' 篇';
+  const added = result.added || 0, dups = result.duplicates || 0;
+  let line = (updateLabels[result.mode] || '更新完成') + ' · 新增 ' + added + ' 篇，重复 ' + dups + ' 篇';
   if (failed.length) {
     line += '；' + failed.length + ' 个来源失败：' + failed.map(item => {
       const name = item.source || item.name || '未知来源';
@@ -420,6 +856,7 @@ byId('collect').onclick = () => run(async () => {
   if (result.reason) line += '；' + result.reason;
   if (result.mode === 'failed') {
     setStatus(line + (lastSuccess ? keepTail(line) : ''));
+    showToast(result.reason || '更新失败，请稍后重试', true);
     return;
   }
   const backendTime = result.last_success ? new Date(result.last_success) : null;
@@ -427,17 +864,136 @@ byId('collect').onclick = () => run(async () => {
   // 采集成功（mock/real/partial）才更新“上次成功更新”：优先用后端可信时间，否则记为本次成功时间。
   rememberSuccess(backendTime && !Number.isNaN(backendTime.getTime()) ? backendTime : new Date());
   setStatus(line + '。');
+  const brief = (added > 0 ? '更新完成 · 新增 ' + added + ' 篇' : '已是最新 · 暂无新增新闻（重复 ' + dups + ' 篇）')
+    + (failed.length ? ' · ' + failed.map(i => i.source || '备用源').join('、') + '暂不可达' : '');
+  showToast(brief);
 });
+// 格式化新闻时间，未知时明确显示“发布时间未知”。
+function formatPubTime(value) {
+  const dt = value ? new Date(value) : null;
+  return dt && !Number.isNaN(dt.getTime()) ? dt.toLocaleString('zh-CN', {hour12:false}) : '发布时间未知';
+}
+
+function closeDetail() {
+  byId('detailModal').classList.remove('open');
+}
+
+// 加载并渲染新闻详情弹窗（含原文链接、摘要、关键词、实体和可能相似报道，不含关联报道来源）。
+async function openDetail(id) {
+  const modal = byId('detailModal'), titleEl = byId('detailTitle'), body = byId('detailBody');
+  titleEl.textContent = '正在加载新闻详情…';
+  body.replaceChildren(element('p', '正在获取详情，请稍候…', 'summary'));
+  modal.classList.add('open');
+  try {
+    const detail = await request('news/' + encodeURIComponent(id) + '/detail');
+    titleEl.textContent = detail.title || '新闻详情';
+    body.replaceChildren();
+
+    const meta = element('div', '', 'detail-meta');
+    meta.append(
+      element('span', detail.source || '未知来源', 'src'),
+      document.createTextNode('·'),
+      element('span', formatPubTime(detail.published_at)),
+      document.createTextNode('·'),
+      element('span', '热度 ' + Number(detail.heat ?? 1).toFixed(1), 'heat')
+    );
+    if (/^https?:\/\//i.test(String(detail.url || ''))) {
+      const origin = element('a', '查看原文 ↗', 'detail-origin');
+      origin.href = detail.url;
+      origin.target = '_blank';
+      origin.rel = 'noopener noreferrer';
+      meta.append(origin);
+    }
+    body.append(meta);
+
+    const stats = element('div', '', 'detail-stats');
+    const s1 = element('div', '', 'detail-stat');
+    s1.append(element('strong', detail.summary_status || '已有摘要'), element('span', '新闻摘要'));
+    const s2 = element('div', '', 'detail-stat');
+    s2.append(element('strong', String(detail.related_count || 1)), element('span', '关联报道'));
+    stats.append(s1, s2);
+    body.append(stats);
+
+    const sumSec = element('div', '', 'detail-sec');
+    sumSec.append(element('h4', '新闻摘要'), element('p', detail.summary || '暂无摘要。', 'detail-summary'));
+    body.append(sumSec);
+
+    const tagGrid = element('div', '', 'detail-tags-grid');
+    const buildTagCol = (heading, items) => {
+      const col = element('div', '', 'detail-sec');
+      col.append(element('h4', heading));
+      const wrap = element('div', '', 'detail-tags');
+      if (items && items.length) {
+        for (const t of items) wrap.append(element('span', t, 'detail-tag'));
+      } else {
+        wrap.append(element('small', '暂无'));
+      }
+      col.append(wrap);
+      return col;
+    };
+    tagGrid.append(buildTagCol('关键词', detail.keywords), buildTagCol('实体', detail.entities));
+    body.append(tagGrid);
+
+    const simSec = element('div', '', 'detail-sec');
+    simSec.append(element('h4', '可能相似的报道'));
+    const simList = element('div', '', 'similar-list');
+    if (detail.similar_news && detail.similar_news.length) {
+      for (const item of detail.similar_news) {
+        const card = element('div', '', 'similar-item');
+        card.append(element('div', item.title, 'similar-item-title'));
+        const m = element('div', '', 'similar-item-meta');
+        m.append(
+          element('span', item.source || '未知来源'),
+          element('span', formatPubTime(item.published_at)),
+          element('span', '热度 ' + Number(item.heat ?? 1).toFixed(1))
+        );
+        card.append(m);
+        card.onclick = () => openDetail(item.id);
+        simList.append(card);
+      }
+    } else {
+      simList.append(element('small', '暂无相似报道'));
+    }
+    simSec.append(simList);
+    body.append(simSec);
+    body.scrollTop = 0;
+  } catch (error) {
+    titleEl.textContent = '加载失败';
+    body.replaceChildren(element('p', error.message || '无法加载新闻详情，请稍后重试。', 'summary'));
+  }
+}
+
+byId('detailClose').onclick = closeDetail;
+byId('detailModal').onclick = event => { if (event.target === byId('detailModal')) closeDetail(); };
+document.addEventListener('keydown', event => { if (event.key === 'Escape') closeDetail(); });
+
+byId('historyBtn').onclick = () => {
+  const open = byId('historyPanel').classList.toggle('open');
+  byId('historyBtn').setAttribute('aria-expanded', String(open));
+  if (open) renderHistory();
+};
+byId('clearHistory').onclick = () => {
+  historyItems = [];
+  activeHistoryKey = null;
+  saveHistory();
+  renderHistory();
+  setStatus('已清空历史对话记录。');
+};
 byId('reset').onclick = () => run(async () => {
-  const result = await request('chat/reset', {conversation_id:conversation});
+  const result = await request('chat/reset', {});
   conversation = result.conversation_id;
+  activeHistoryKey = null;
   input.value = '';
   thread.replaceChildren(welcome);
   byId('scope').textContent = '当前清单 · 尚未列出新闻';
+  byId('historyPanel').classList.remove('open');
+  byId('historyBtn').setAttribute('aria-expanded', 'false');
   selectedIds = [];
   document.querySelectorAll('#list button').forEach(node => node.setAttribute('aria-pressed', 'false'));
+  renderHistory();
   setStatus('新对话已开始，选文已清空。');
 });
+renderHistory();
 run(loadNews);
 </script>
 </body>
