@@ -152,7 +152,9 @@ class RSSCollector:
         error = ""
         for attempt in range(self.retries + 1):
             try:
-                async with session.get(source.address, timeout=aiohttp.ClientTimeout(total=self.timeout)) as response:
+                # 避免较长的请求超时被向上取整到下一个整秒。
+                timeout = aiohttp.ClientTimeout(total=self.timeout, ceil_threshold=self.timeout + 1)
+                async with session.get(source.address, timeout=timeout) as response:
                     status = response.status
                     if status != 200:
                         raise ValueError(f"HTTP {status}")

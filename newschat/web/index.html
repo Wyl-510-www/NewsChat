@@ -404,8 +404,9 @@ function formatHistoryTime(ts) {
   return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
 }
 loadHistory();
-// 普通请求 20 秒超时；采集可能等待备用源超时单独放宽到 60 秒；问答放宽到 135 秒。
-const DEFAULT_TIMEOUT = 20000, COLLECT_TIMEOUT = 60000, CHAT_TIMEOUT = 135000;
+// 手动更新只尝试一轮，使用普通请求预算。问答保留模型超时和回退时间。
+const DEFAULT_TIMEOUT = 20000, CHAT_TIMEOUT = 135000;
+let collecting = false;
 let toastTimer = null;
 function showToast(text, isError = false) {
   const el = byId('toast');
@@ -487,6 +488,7 @@ async function run(action) {
   } finally {
     busy = false;
     document.querySelectorAll('button, input, select').forEach(node => node.disabled = false);
+    byId('collect').disabled = collecting;
   }
 }
 
@@ -1031,18 +1033,26 @@ byId('singleTurn').onchange = () => {
 };
 document.querySelector('form').onsubmit = event => { event.preventDefault(); ask(input.value, true); };
 document.querySelectorAll('.quick button').forEach(button => button.onclick = () => ask(button.textContent, false));
-byId('collect').onclick = () => run(async () => {
+// 更新只锁定自身，读者可以继续筛选、选文和提问。
+byId('collect').onclick = async () => {
+  if (collecting || busy) return;
   const btn = byId('collect');
+  collecting = true;
+  btn.disabled = true;
   btn.textContent = '更新中…';
+  showToast('正在更新新闻，可以继续浏览和提问');
   let result;
   try {
-    result = await request('collect', {}, COLLECT_TIMEOUT);
+    result = await request('collect', {});
+    if (result.mode !== 'failed') await loadNews();
   } catch (error) {
-    const base = '更新失败：' + (error.message || '请稍后重试');
+    const base = (result ? '采集已完成，列表刷新失败：' : '更新失败：') + (error.message || '请稍后重试');
     setStatus(base + (lastSuccess ? keepTail(base) : ''));
     showToast(base, true);
-    throw error;
+    return;
   } finally {
+    collecting = false;
+    btn.disabled = busy;
     btn.textContent = '更新新闻';
   }
   const sources = Array.isArray(result.sources) ? result.sources.filter(Boolean) : [];
@@ -1053,7 +1063,7 @@ byId('collect').onclick = () => run(async () => {
     line += '；' + failed.length + ' 个来源失败：' + failed.map(item => {
       const name = item.source || item.name || '未知来源';
       const reason = item.reason || item.error || '未知原因';
-      return name + '（' + reason + '）';
+      return name + '（' + (/timeout/i.test(reason) ? '请求超时' : reason) + '）';
     }).join('、');
   }
   if (result.reason) line += '；' + result.reason;
@@ -1063,14 +1073,14 @@ byId('collect').onclick = () => run(async () => {
     return;
   }
   const backendTime = result.last_success ? new Date(result.last_success) : null;
-  await loadNews();
   // 采集成功（mock/real/partial）才更新“上次成功更新”：优先用后端可信时间，否则记为本次成功时间。
   rememberSuccess(backendTime && !Number.isNaN(backendTime.getTime()) ? backendTime : new Date());
   setStatus(line + '。');
-  const brief = (added > 0 ? '更新完成 · 新增 ' + added + ' 篇' : '已是最新 · 暂无新增新闻（重复 ' + dups + ' 篇）')
-    + (failed.length ? ' · ' + failed.map(i => i.source || '备用源').join('、') + '暂不可达' : '');
+  const brief = (added > 0 ? '新增 ' + added + ' 篇' : '暂无新增新闻')
+    + (failed.length ? ' · ' + failed.map(i => (i.source || '未知来源') +
+      (/timeout/i.test(i.reason || i.error || '') ? '超时' : '暂不可达')).join('、') + '，已保留已有新闻' : '');
   showToast(brief);
-});
+};
 // 格式化新闻时间，未知时明确显示“发布时间未知”。
 function formatPubTime(value) {
   const dt = value ? new Date(value) : null;
