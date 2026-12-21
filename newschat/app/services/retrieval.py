@@ -23,10 +23,12 @@ NEW_TOPIC = re.compile(r"换个?话题|换成|改看|换到|换个主题|重新�
 RESET_TOPIC = re.compile(r"换个?话题|换个主题|重新搜索")
 LIST = re.compile(r"清单|热点|新闻|报道|资讯|列出|列举|推荐|最新|哪些")
 HOT_QUERY = re.compile(r"热点|热门|最热")
+REQUESTED_LIMIT = re.compile(r"(?<!第)(?:前\s*)?([一二两三123])\s*[条篇则个]")
 FILLER = re.compile(
     r"请问|请|帮我|给我|找一下|搜一下|搜索|查找|查询|关于|有关|相关|"
     r"列出|列举|推荐|只看|只要|仅看|来自|来源为|来源是|看看|有哪些|有什么|"
-    r"最新|最近|近期|热门|热点|新闻|报道|资讯|清单|前?[一二两三123]条|"
+    r"发布了|发布|刊发了|刊发|播发了|播发|发了|哪些|什么|"
+    r"最新|最近|近期|热门|热点|新闻|报道|资讯|清单|前?[一二两三123几][条篇则个]|"
     r"[的呢吗吧，。？！、：?！!,:\s]"
 )
 
@@ -72,15 +74,34 @@ def period_for(token: str, today: date) -> tuple[date, date] | None:
     return value, value
 
 
+BEIJING_TZ = timezone(timedelta(hours=8))
+
+
+# 将带时区的发布时间统一换算为北京时间日期；无时区信息时保留原日期前缀。
+def published_date(value: str | None) -> date | None:
+    text = (value or "").strip()
+    if not text:
+        return None
+    try:
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        try:
+            return date.fromisoformat(text[:10])
+        except ValueError:
+            return None
+    if dt.tzinfo is not None:
+        return dt.astimezone(BEIJING_TZ).date()
+    return dt.date()
+
+
 # 缺少或无法识别发布时间的新闻只参与不限时间的查询。
 def matches(row: News, filters: Filters) -> bool:
     if filters.source and row.source.strip() != filters.source:
         return False
     if not filters.date:
         return True
-    try:
-        published = date.fromisoformat((row.published_at or "")[:10])
-    except ValueError:
+    published = published_date(row.published_at)
+    if published is None:
         return False
     start, _, end = filters.date.partition("/")
     return start <= published.isoformat() <= (end or start)
@@ -179,10 +200,16 @@ def resolve(req: ChatRequest, state: State, rows: list[News]) -> Selection:
     if filters is None:
         return Selection(clarification="请补充新闻关键词或指定清单中的序号。")
     candidates = [r for r in rows if r.summary.strip() and matches(r, filters)]
+    lim_match = REQUESTED_LIMIT.search(text)
+    limit = (
+        int(lim_match.group(1)) if lim_match and lim_match.group(1).isdecimal()
+        else NUMBERS.get(lim_match.group(1), 3) if lim_match
+        else 3
+    )
     if not filters.topic and HOT_QUERY.search(text):
-        refs = news_heat.pick_hot_distinct(candidates, rows, limit=3)
+        refs = news_heat.pick_hot_distinct(candidates, rows, limit=limit)
     else:
-        refs = search(candidates, filters.topic)
+        refs = search(candidates, filters.topic, limit=limit)
     if not refs:
         return Selection()
     if hasattr(Selection, "filters"):

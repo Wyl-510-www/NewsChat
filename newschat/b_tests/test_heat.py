@@ -222,10 +222,224 @@ class HeatTests(unittest.IsolatedAsyncioTestCase):
             News(id=4, title="冰雪新疆热气腾腾冬季旅游持续升温", source="人民网",
                  url="https://people.example/4", summary="新疆多地滑雪场迎来客流高峰。", published_at="2026-12-20T09:57:00Z"),
         ]
-        sel = retrieval.resolve(ChatRequest(message="今天有哪些热点新闻？"), State(), rows)
+        sel = retrieval.resolve(ChatRequest(message="2026-12-20有哪些热点新闻？"), State(), rows)
         ids = [r.id for r in sel.refs]
         self.assertEqual(len(ids), 3)
         # 澳门回归（热事件）排第一，且 2 和 3 只取 1 篇代表，另两槽留给不同事件 4 和 1
         self.assertEqual(ids[0], 2)
         self.assertNotIn(3, ids)
         self.assertEqual(set(ids), {2, 4, 1})
+
+    # UTC 23:xx（北京时间次日 07:xx）应按北京时间归入次日，避免清晨 0:00-8:00 漏判“今天”。
+    async def test_utc_early_morning_matches_beijing_date(self) -> None:
+        from app.core.contracts import Filters
+        from app.services import retrieval
+
+        row = News(
+            id=2276,
+            title="巴西总统卢拉宣布新外长人选",
+            source="新华社",
+            url="https://xinhua.example/2276",
+            summary="新华社里约热内卢12月20日电，巴西总统卢拉宣布新外长人选。",
+            published_at="2026-12-20T23:39:17.000000Z",
+        )
+        self.assertEqual(retrieval.published_date(row.published_at).isoformat(), "2026-12-21")
+        self.assertTrue(retrieval.matches(row, Filters(date="2026-12-21")))
+        self.assertFalse(retrieval.matches(row, Filters(date="2026-12-20")))
+        with patch.object(data_service, "list_news", return_value=[row]):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as client:
+                hit = (await client.get("/api/news", params={"date": "2026-12-21"})).raise_for_status().json()["items"]
+                miss = (await client.get("/api/news", params={"date": "2026-12-20"})).raise_for_status().json()["items"]
+                self.assertEqual([item["id"] for item in hit], [2276])
+                self.assertEqual(miss, [])
+
+    # 流式问答接口应返回 SSE 增量事件与最终校验结果，并正常更新会话状态。
+    async def test_chat_stream_endpoint(self) -> None:
+        import json
+        from app.core.contracts import Answer
+        from app.services import llm
+
+        row = News(
+            id=301,
+            title="世界人工智能合作组织在上海运行",
+            source="人民网",
+            url="https://people.example/301",
+            summary="世界人工智能合作组织在上海启动实体化运行。",
+            published_at="2026-12-20T10:00:00Z",
+        )
+
+        async def fake_stream(message, refs, history):
+            yield ("delta", "这是")
+            yield ("delta", "流式回答 [301]")
+            yield ("done", Answer(answer="这是流式回答 [301]", mode="model"))
+
+        with patch.object(data_service, "list_news", return_value=[row]), \
+             patch.object(llm, "stream_answer", side_effect=fake_stream):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as client:
+                resp = await client.post("/api/chat/stream", json={"message": "世界人工智能合作组织"})
+                self.assertEqual(resp.status_code, 200)
+                self.assertIn("text/event-stream", resp.headers.get("content-type", ""))
+                events = [
+                    json.loads(line[5:].strip())
+                    for line in resp.text.splitlines()
+                    if line.startswith("data:")
+                ]
+                deltas = [e["content"] for e in events if e["type"] == "delta"]
+                done = [e["result"] for e in events if e["type"] == "done"]
+                self.assertEqual("".join(deltas), "这是流式回答 [301]")
+                self.assertEqual(len(done), 1)
+                self.assertEqual(done[0]["mode"], "model")
+                self.assertEqual(done[0]["display_ids"], [301])
+                self.assertTrue(done[0]["list_updated"])
+
+    # “新华社今天发了哪些新闻？”等提问不应把“发了哪些/发布3篇”误解析为正文检索主题词。
+    def test_filler_strips_publish_and_question_words(self) -> None:
+        from app.core.contracts import Filters
+        from app.services import retrieval
+
+        f1 = retrieval.parse_filters("新华社今天发了哪些新闻？", Filters(), [])
+        f2 = retrieval.parse_filters("给我列举新华社今天发布的3篇新闻", Filters(), [])
+        self.assertEqual(f1.topic, "")
+        self.assertEqual(f2.topic, "")
+
+    # 流式响应在未收到 finish_reason=stop 或 [DONE] 前中断时，不能把半截内容判为成功。
+    async def test_stream_truncated_falls_back_to_local(self) -> None:
+        import os
+        from app.services import llm
+
+        row = News(
+            id=401,
+            title="测试新闻",
+            source="人民网",
+            url="https://people.example/401",
+            summary="这是一段完整摘要。",
+            published_at="2026-12-21T01:00:00Z",
+        )
+
+        class FakeResp:
+            def raise_for_status(self) -> None:
+                return None
+
+            async def aiter_lines(self):
+                yield 'data: {"choices":[{"delta":{"content":"半截内容 [401]"},"finish_reason":null}]}'
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+        with patch.dict(os.environ, DEEPSEEK_API_KEY="sk-test", DEEPSEEK_TIMEOUT_SECONDS="10"), \
+             patch.object(httpx.AsyncClient, "stream", return_value=FakeResp()):
+            events = [ev async for ev in llm.stream_answer("概括", [row], [])]
+        done = [payload for kind, payload in events if kind == "done"]
+        self.assertEqual(len(done), 1)
+        self.assertEqual(done[0].mode, "local")
+        self.assertEqual(done[0].fallback_reason, "模型回答未正常结束")
+
+    # 会话持久化后模拟服务重启（清空内存 sessions 并重新加载），原上下文可无缝恢复续聊。
+    def test_session_persistence_restores_context_after_restart(self) -> None:
+        import os
+        import tempfile
+        from pathlib import Path
+        from uuid import uuid4
+        import lite_main
+        from app.core.contracts import Filters, State
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session_file = Path(tmpdir) / "sessions.db.json"
+            cid = uuid4()
+            with patch.dict(os.environ, NEWSCHAT_DATA_MODE="live", NEWSCHAT_SESSIONS_PATH=str(session_file)):
+                lite_main.sessions.clear()
+                lite_main.sessions[cid] = State(
+                    display_ids=[10, 20],
+                    selected_ids=[10],
+                    filters=Filters(topic="人工智能", source="新华社", date="2026-12-21"),
+                    history=[("问1", "答1 [10]")],
+                )
+                lite_main._save_sessions()
+                lite_main.sessions.clear()
+                lite_main._load_sessions()
+                self.assertIn(cid, lite_main.sessions)
+                restored = lite_main.sessions[cid]
+                self.assertEqual(restored.display_ids, [10, 20])
+                self.assertEqual(restored.selected_ids, [10])
+                self.assertEqual(restored.filters.source, "新华社")
+                self.assertEqual(restored.history, [("问1", "答1 [10]")])
+                lite_main.sessions.clear()
+
+    # 实体与关键词不得把“中国政府/外交部长王毅”切残，且摘要等长修改时缓存必须失效。
+    def test_detail_no_broken_words_and_cache_invalidation(self) -> None:
+        from app.services import news_detail, news_heat
+
+        row = News(
+            id=501,
+            title="外交部长王毅出席中国政府合作论坛",
+            source="新华社",
+            url="https://xinhua.example/501",
+            summary="外交部长王毅表示中国政府将持续推进合作。",
+            published_at="2026-12-21T01:00:00Z",
+        )
+        detail = news_detail.build_detail(501, [row])
+        all_tags = detail["keywords"] + detail["entities"]
+        self.assertFalse(any("国政府" in t and "中国政府" not in t for t in all_tags))
+        self.assertFalse(any("交部长" in t and "外交部长" not in t for t in all_tags))
+
+        # 民航、图书馆、医保、艺术展四类不同题材均不得出现截断残词。
+        diverse = [
+            News(id=511, title="C919国产大飞机新航线首飞成功", source="新华社", url="https://x/511",
+                 summary="中国东方航空C919国产大飞机执飞上海至成都航线，民航运力提升。", published_at="2026-12-21T01:00:00Z"),
+            News(id=512, title="国家图书馆推出特展助力大众了解中华文化", source="人民网", url="https://x/512",
+                 summary="国家图书馆举办古籍展览，让读者深入了解中华文化与非物质文化遗产。", published_at="2026-12-21T01:00:00Z"),
+            News(id=513, title="2026年前三季度分娩镇痛医保基金支出超11亿元", source="新华社", url="https://x/513",
+                 summary="据国家医保局消息，分娩镇痛全面纳入基本医保，生育支持政策持续推进。", published_at="2026-12-21T01:00:00Z"),
+            News(id=514, title="丝绸之路文物艺术展在沪启幕", source="人民网", url="https://x/514",
+                 summary="本次大展涵盖上海博物馆、陕西历史博物馆等机构珍贵藏品。", published_at="2026-12-21T01:00:00Z"),
+        ]
+        d511 = news_detail.build_detail(511, diverse)
+        d512 = news_detail.build_detail(512, diverse)
+        d513 = news_detail.build_detail(513, diverse)
+        d514 = news_detail.build_detail(514, diverse)
+        self.assertIn("国产大飞机", d511["keywords"])
+        self.assertIn("C919", d511["entities"])
+        self.assertNotIn("产大飞机", d511["keywords"])
+        self.assertIn("中华文化", d512["keywords"])
+        self.assertNotIn("解中华文化", d512["keywords"])
+        self.assertIn("分娩镇痛", d513["keywords"])
+        self.assertNotIn("镇痛医保基金支", d513["keywords"])
+        self.assertNotIn("出超", d513["keywords"])
+        self.assertIn("上海博物馆", d514["entities"])
+        self.assertFalse(any("次大展" in e for e in d514["entities"]))
+
+        # 等长修改摘要后，缓存键必须变化，向量同步更新。
+        row_a = News(id=601, title="测试缓存A", source="人民网", url="https://p/601",
+                     summary="人工智能芯片研发取得重大突破", published_at="2026-12-21T01:00:00Z")
+        row_b = News(id=601, title="测试缓存A", source="人民网", url="https://p/601",
+                     summary="新能源光伏电站建设迎来新高潮", published_at="2026-12-21T01:00:00Z")
+        self.assertEqual(len(row_a.summary), len(row_b.summary))
+        _, vec_a = news_heat.score_and_vectors([row_a])
+        _, vec_b = news_heat.score_and_vectors([row_b])
+        self.assertNotEqual(vec_a[601], vec_b[601])
+
+    # 明确要求“两条特定主题新闻”时应严格返回不超过 2 条，且不混入仅弱沾边的无关报道。
+    def test_requested_limit_and_weak_hit_filtering(self) -> None:
+        from app.core.contracts import ChatRequest, State
+        from app.services import retrieval
+
+        rows = [
+            News(id=701, title="世界人工智能合作组织理事会在上海举行", source="人民网", url="https://p/701",
+                 summary="世界人工智能合作组织正式启动实体化运行。", published_at="2026-12-20T10:00:00Z"),
+            News(id=702, title="世界人工智能合作组织审议通过议事规则", source="新华社", url="https://x/702",
+                 summary="世界人工智能合作组织推动多边治理合作。", published_at="2026-12-20T11:00:00Z"),
+            News(id=703, title="世界人工智能合作组织发布年度报告", source="人民网", url="https://p/703",
+                 summary="世界人工智能合作组织总结年度工作进展。", published_at="2026-12-20T12:00:00Z"),
+            News(id=704, title="冬季滑雪场迎来客流高峰", source="人民网", url="https://p/704",
+                 summary="当地文旅部门积极组织冰雪旅游活动。", published_at="2026-12-20T12:00:00Z"),
+        ]
+        sel_two = retrieval.resolve(ChatRequest(message="给我两条世界人工智能合作组织的新闻"), State(), rows)
+        self.assertEqual(len(sel_two.refs), 2)
+        self.assertNotIn(704, [r.id for r in sel_two.refs])
+
+        # 仅 2 篇高相关 + 1 篇弱沾边“组织”时，即使未限制条数也不混入无关报道 704。
+        sel_clean = retrieval.resolve(ChatRequest(message="世界人工智能合作组织"), State(), [rows[0], rows[1], rows[3]])
+        self.assertEqual({r.id for r in sel_clean.refs}, {701, 702})

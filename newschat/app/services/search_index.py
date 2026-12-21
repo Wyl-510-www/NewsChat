@@ -55,4 +55,10 @@ def search(rows: list[News], topic: str, limit: int = 3) -> list[News]:
         score = sum(q * weights.get(term, 0.0) for term, q in query.items())
         hits.append((score, row))
     hits.sort(key=lambda pair: pair[0], reverse=True)
+    if not hits:
+        return []
+    # 较长主题（特征数 >= 6）时过滤远弱于最高分的边角沾边报道，避免混入无关新闻凑数。
+    if len(query) >= 6:
+        floor = hits[0][0] * 0.20
+        hits = [(score, row) for score, row in hits if score >= floor]
     return [row for _, row in hits[:limit]]
