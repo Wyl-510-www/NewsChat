@@ -153,7 +153,8 @@ class DataService:
         return await asyncio.to_thread(self.store.export_snapshot, path, version, metadata, self.order)
 
 
-def configured_service(*, bootstrap_snapshot: bool = True) -> DataService:
+def configured_service(*, bootstrap_snapshot: bool = True,
+                       collector: RSSCollector | None = None) -> DataService:
     """读取环境变量创建独立服务；所有默认路径相对本模块定位，不依赖当前目录。"""
     mode = os.environ.get("NEWSCHAT_DATA_MODE", "live").lower()
     directory = Path(os.environ.get("NEWSCHAT_DATA_DIR", str(BASE / "data"))).resolve()
@@ -162,14 +163,15 @@ def configured_service(*, bootstrap_snapshot: bool = True) -> DataService:
     source_path = Path(os.environ.get("NEWSCHAT_SOURCES_PATH", str(BASE / "data" / "news_sources.json")))
     snapshot_path = Path(os.environ.get("NEWSCHAT_SNAPSHOT_PATH", str(BASE / "data" / "snapshot.json")))
     return DataService(NewsStore(db_path), source_path, snapshot_path, mode,
-                       bootstrap_snapshot=bootstrap_snapshot)
+                       collector=collector, bootstrap_snapshot=bootstrap_snapshot)
 
 
 async def collect() -> dict[str, Any]:
     """兼容 B 的无参采集入口；仅 mock 模式返回共同虚构样本状态。"""
     if os.environ.get("NEWSCHAT_DATA_MODE", "live").lower() == "mock":
         return {"mode": "mock", "added": 0, "duplicates": len(SAMPLES), "sources": []}
-    service = await asyncio.to_thread(configured_service)
+    # 手动刷新并行访问所有来源各一次，定时任务和命令行仍使用默认重试策略。
+    service = await asyncio.to_thread(configured_service, collector=RSSCollector(retries=0))
     return await service.collect()
 
 

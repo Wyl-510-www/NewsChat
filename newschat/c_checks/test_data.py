@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
-from app.services.data_service import DataService
+from app.services.data_service import DataService, collect, configured_service
 from app.services.news_store import NewsStore, SnapshotError
 from app.services.rss_collector import FetchResult, Source, parse_feed
 from app.utils.news_data import clean_html_tags, normalize_url, parse_publish_date, utc_now, write_json
@@ -123,6 +123,23 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(len(self.store.list_records()), 4)
         self.assertEqual(first["status"], "partial")
         self.assertEqual(self.store.get_record(1)["crawled_at"], self.result.started_at)
+
+    def test_manual_update_timeout_does_not_retry(self) -> None:
+        """模拟备用源超时，手动只请求一次，历史新闻可读，定时采集仍允许重试。"""
+        self.store.save_batch("first", self.result)
+        config = self.root / "sources.json"
+        config.write_text(json.dumps([{"key": "slow", "name": "慢源", "role": "backup",
+                                       "address": "https://example.org/slow"}]), encoding="utf-8")
+        with patch.dict(os.environ, NEWSCHAT_DATA_MODE="live", NEWSCHAT_DB_PATH=str(self.store.path),
+                        NEWSCHAT_SOURCES_PATH=str(config)), patch(
+                "aiohttp.ClientSession.get", side_effect=asyncio.TimeoutError) as get:
+            report = asyncio.run(collect())
+            self.assertEqual(report["mode"], "failed")
+            self.assertEqual(report["sources"][0]["reason"], "TimeoutError")
+            get.assert_called_once()
+            self.assertLessEqual(get.call_args.kwargs["timeout"].total, 8)
+            self.assertEqual(configured_service().collector.retries, 1)
+        self.assertEqual(len(self.store.list_records()), 3)
 
     def test_snapshot_twice_order_and_new_id(self) -> None:
         """原编号导入两次，顺序显式还原，后续在线插入不会复用已存在编号。"""
