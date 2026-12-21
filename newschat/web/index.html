@@ -122,9 +122,34 @@ button:disabled { opacity:.55; cursor:wait }
 .summary-toggle:hover { text-decoration:underline }
 
 .meta { justify-content:space-between; font-weight:600; color:var(--ink-2) }
+.meta-right { display:flex; align-items:center; gap:6px }
 .meta span, .mode { color:var(--blue); background:var(--tint); font-size:12px; font-weight:600; padding:2px 9px; border-radius:999px }
+.meta .selected-badge { background:var(--blue); color:#fff; padding:2px 8px; font-size:11.5px; font-weight:600 }
 .meta .detail-link { background:var(--subtle); color:var(--blue); border:1px solid rgba(37,99,235,.15); padding:2px 9px; font-weight:600; cursor:pointer; transition:background .15s, border-color .15s }
 .meta .detail-link:hover { background:var(--tint); border-color:rgba(37,99,235,.35) }
+#selectedBar {
+  display:none; flex-wrap:wrap; align-items:center; gap:6px;
+  margin-bottom:10px; padding:8px 11px; border-radius:12px;
+  background:var(--tint); border:1px solid rgba(37,99,235,.22); font-size:12.5px;
+}
+#selectedBar.open { display:flex }
+#selectedBar .sel-label { color:var(--blue-dark); font-weight:600; white-space:nowrap }
+#selectedBar .sel-chip {
+  display:inline-flex; align-items:center; gap:5px; max-width:210px;
+  padding:3px 8px 3px 10px; border-radius:999px;
+  background:#fff; border:1px solid rgba(37,99,235,.25); color:var(--ink); font-size:12px;
+}
+#selectedBar .sel-chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#selectedBar .sel-chip button {
+  padding:0 2px; border:0; background:transparent; color:var(--muted);
+  font-size:14px; line-height:1; border-radius:999px;
+}
+#selectedBar .sel-chip button:hover { color:#dc2626; background:rgba(220,38,38,.08) }
+#selectedBar .sel-clear {
+  margin-left:auto; padding:2px 8px; font-size:12px; color:var(--blue);
+  background:transparent; border:1px solid rgba(37,99,235,.25); border-radius:999px;
+}
+#selectedBar .sel-clear:hover { background:#fff }
 
 .article-stats { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; color:var(--muted); margin-top:7px }
 .article-stats .heat { color:var(--heat); background:var(--heat-bg); padding:2px 8px; border-radius:999px; font-weight:600 }
@@ -158,6 +183,11 @@ h3 { font-size:21px; font-weight:700; color:var(--ink); margin:6px 0 8px; letter
 .reply .md h4:first-child { margin-top:2px }
 .reply .md p { margin:6px 0; white-space:pre-wrap; line-height:1.8; color:var(--ink-2) }
 .reply .md ul, .reply .md ol { margin:6px 0; padding-left:20px; color:var(--ink-2) }
+.reply.streaming { border-color:rgba(37,99,235,.28) }
+.mode.streaming { background:var(--tint); color:var(--blue); animation:pulseMode 1.4s ease-in-out infinite }
+@keyframes pulseMode { 0%,100% { opacity:1 } 50% { opacity:.55 } }
+.stream-cursor { display:inline-block; width:2px; height:1em; margin-left:3px; vertical-align:-0.12em; background:var(--blue); border-radius:1px; animation:blinkCursor .9s steps(2, start) infinite }
+@keyframes blinkCursor { to { visibility:hidden } }
 .reply .md li { margin:4px 0; line-height:1.75 }
 .reply .md strong { display:inline; margin:0; font-size:inherit; font-weight:700; color:var(--ink) }
 .reply .md .cite {
@@ -322,6 +352,7 @@ form button:hover:not(:disabled) { background:var(--blue-dark); color:white; tra
           <button type="button">今天有哪些热点新闻？</button>
           <button type="button">新华社今天发了哪些新闻？</button>
         </div>
+        <div id="selectedBar" aria-label="已选新闻"></div>
         <form autocomplete="off">
           <input id="message" name="chat_query" autocomplete="off" aria-label="输入问题" maxlength="2000" placeholder="输入问题，按回车发送" required>
           <button>发送</button>
@@ -524,7 +555,12 @@ function renderList(items) {
     const card = element('button', '');
     card.setAttribute('aria-pressed', String(selectedIds.includes(row.id)));
     card.dataset.id = row.id;
+    const selIndex = selectedIds.indexOf(row.id);
     const meta = element('div', row.source, 'meta');
+    const metaRight = element('div', '', 'meta-right');
+    if (selIndex >= 0) {
+      metaRight.append(element('span', '✓ 已选 ' + (selIndex + 1), 'selected-badge'));
+    }
     const detailBtn = element('span', '详情', 'detail-link');
     detailBtn.setAttribute('role', 'button');
     detailBtn.tabIndex = 0;
@@ -535,7 +571,8 @@ function renderList(items) {
     };
     detailBtn.onclick = triggerDetail;
     detailBtn.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') triggerDetail(event); };
-    meta.append(detailBtn);
+    metaRight.append(detailBtn);
+    meta.append(metaRight);
     const stats = element('div', '', 'article-stats');
     const published = row.published_at ? new Date(row.published_at) : null;
     stats.append(element('span', published && !Number.isNaN(published.getTime()) ? published.toLocaleString('zh-CN', {hour12:false}) : '发布时间未知'));
@@ -572,14 +609,62 @@ function renderList(items) {
       const selected = selectedIds.includes(row.id);
       if (!selected && selectedIds.length >= 3) {
         setStatus('一次最多选中三篇，请先取消一篇。');
+        showToast('最多同时选择 3 篇新闻，请先取消一篇', true);
         return;
       }
       selectedIds = selected ? selectedIds.filter(id => id !== row.id) : selectedIds.concat(row.id);
       renderList(sortedNews(filteredNews()));
+      renderSelectedBar();
       setStatus(selectionStatus());
+      if (!selected && !busy) input.focus();
     };
     list.append(card);
   }
+}
+
+// 在右侧输入框上方展示当前选中的新闻（最多 3 篇），支持单个取消与一键清空。
+function renderSelectedBar() {
+  const bar = byId('selectedBar');
+  if (!bar) return;
+  bar.replaceChildren();
+  if (!selectedIds.length) {
+    bar.classList.remove('open');
+    input.placeholder = '输入问题，按回车发送';
+    return;
+  }
+  bar.classList.add('open');
+  bar.append(element('span', '已选 ' + selectedIds.length + '/3 篇：', 'sel-label'));
+  const lookup = new Map(allNews.map(row => [row.id, row]));
+  for (const id of selectedIds) {
+    const row = lookup.get(id);
+    const chip = element('span', '', 'sel-chip');
+    const title = row ? row.title : ('新闻 #' + id);
+    const textEl = element('span', title);
+    textEl.title = title;
+    const rm = element('button', '×');
+    rm.type = 'button';
+    rm.title = '取消选择';
+    rm.onclick = () => {
+      selectedIds = selectedIds.filter(x => x !== id);
+      renderList(sortedNews(filteredNews()));
+      renderSelectedBar();
+      setStatus(selectionStatus());
+    };
+    chip.append(textEl, rm);
+    bar.append(chip);
+  }
+  const clearBtn = element('button', '清空', 'sel-clear');
+  clearBtn.type = 'button';
+  clearBtn.onclick = () => {
+    selectedIds = [];
+    renderList(sortedNews(filteredNews()));
+    renderSelectedBar();
+    setStatus(selectionStatus());
+  };
+  bar.append(clearBtn);
+  input.placeholder = selectedIds.length === 1
+    ? '针对已选新闻提问，例如：概括核心内容、背景是什么…'
+    : '针对已选的 ' + selectedIds.length + ' 篇新闻提问，例如：对比异同、整理简报…';
 }
 
 // 应用筛选并刷新列表、范围提示与状态栏；筛选只影响左侧列表，提问仍需点选或直接问。
@@ -589,6 +674,7 @@ function applyFilters() {
   const dropped = selectedIds.filter(id => !visible.has(id));
   selectedIds = selectedIds.filter(id => visible.has(id));
   renderList(items);
+  renderSelectedBar();
   showRange();
   if (!allNews.length) { setStatus('暂时没有新闻。'); return; }
   const filtered = byId('filterQ').value.trim() || byId('filterSource').value || byId('filterRange').value;
@@ -687,12 +773,12 @@ function renderMarkdown(text) {
   return box;
 }
 
-// 把一轮问答渲染到对话区（实时回答与历史回看共用）。
-function appendTurnDom(message, result) {
-  welcome.remove();
+// 把后端完整结果填入回复气泡（实时流式收尾与历史回看共用）。
+function fillReplyDom(reply, result) {
+  reply.classList.remove('streaming');
+  reply.replaceChildren();
   const displayIds = Array.isArray(result.display_ids) ? result.display_ids : [];
   byId('scope').textContent = '当前清单 · ' + (displayIds.map((id, i) => (i+1) + '. ID ' + id).join('　') || '尚未列出新闻');
-  const reply = element('div', '', 'reply');
   reply.append(element('span', modes[result.mode] || result.mode, 'mode'), renderMarkdown(result.answer));
   // 后端 list_updated 直接标出本轮是否替换了当前清单，评测记录照此填“是/否”，不要靠 ID 是否变化推断。
   if (typeof result.list_updated === 'boolean') reply.append(element('small', result.list_updated ? '本轮清单：已更新' : '本轮清单：未更新'));
@@ -711,6 +797,13 @@ function appendTurnDom(message, result) {
     line.addEventListener('click', event => { if (event.target.tagName !== 'A') highlightCard(ref.id); });
     reply.append(line);
   }
+}
+
+// 把一轮问答渲染到对话区（历史回看与降级路径共用）。
+function appendTurnDom(message, result) {
+  welcome.remove();
+  const reply = element('div', '', 'reply');
+  fillReplyDom(reply, result);
   thread.append(element('div', message, 'question'), reply);
   thread.scrollTop = thread.scrollHeight;
 }
@@ -759,6 +852,9 @@ function renderHistory() {
       if (activeHistoryKey === item.key) {
         activeHistoryKey = null;
         conversation = undefined;
+        selectedIds = [];
+        renderList(sortedNews(filteredNews()));
+        renderSelectedBar();
         thread.replaceChildren(welcome);
         byId('scope').textContent = '当前清单 · 尚未列出新闻';
       }
@@ -768,12 +864,15 @@ function renderHistory() {
     row.onclick = () => {
       activeHistoryKey = item.key;
       conversation = item.id;
+      selectedIds = [];
+      renderList(sortedNews(filteredNews()));
+      renderSelectedBar();
       thread.replaceChildren();
       for (const turn of item.turns) appendTurnDom(turn.message, turn.result);
       byId('historyPanel').classList.remove('open');
       byId('historyBtn').setAttribute('aria-expanded', 'false');
       renderHistory();
-      setStatus('已切换到历史对话（共 ' + item.turns.length + ' 轮）。');
+      setStatus('已切换到历史对话（共 ' + item.turns.length + ' 轮），已清空原选文。');
     };
     row.append(main, del);
     list.append(row);
@@ -787,6 +886,61 @@ function showAnswer(message, result) {
   recordTurn(message, result);
 }
 
+// 通过 SSE 流式接口逐块接收模型回答；环境不支持流式时自动回退到普通接口。
+async function streamChat(data, handlers, timeout) {
+  if (!window.ReadableStream || !window.TextDecoder) {
+    return await request('chat', data, CHAT_TIMEOUT);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout || CHAT_TIMEOUT);
+  try {
+    const res = await fetch('/api/chat/stream', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(data),
+      signal: controller.signal,
+    });
+    if (!res.ok || !res.body) {
+      let detail = '请求失败（' + res.status + '）';
+      try { const err = await res.json(); if (err && err.detail) detail = err.detail; } catch (_) {}
+      throw new Error(detail);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '', finalResult = null;
+    const processLine = raw => {
+      const line = raw.trim();
+      if (!line.startsWith('data:')) return;
+      const payload = JSON.parse(line.slice(5).trim());
+      if (payload.type === 'delta' && handlers.onDelta) handlers.onDelta(payload.content || '');
+      else if (payload.type === 'status' && handlers.onStatus) handlers.onStatus(payload.content || '');
+      else if (payload.type === 'reset' && handlers.onReset) handlers.onReset();
+      else if (payload.type === 'error') throw new Error(payload.detail || '流式回答失败');
+      else if (payload.type === 'done') finalResult = payload.result;
+    };
+    while (true) {
+      const {value, done} = await reader.read();
+      if (value) buffer += decoder.decode(value, {stream: !done});
+      const parts = buffer.split(/\r?\n\r?\n/);
+      buffer = parts.pop() || '';
+      for (const block of parts) {
+        for (const line of block.split(/\r?\n/)) processLine(line);
+      }
+      if (done) break;
+    }
+    if (buffer.trim()) {
+      for (const line of buffer.split(/\r?\n/)) processLine(line);
+    }
+    if (!finalResult) throw new Error('回答流提前中断，请重试。');
+    return finalResult;
+  } catch (error) {
+    if (error && error.name === 'AbortError') throw new Error('请求超时，请稍后重试。');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // 快捷问题直接演示指代流程，手动提交时才附加选文；勾选“单轮对照”时不读取旧清单与历史。
 function ask(text, manual) {
   const message = text.trim();
@@ -798,14 +952,63 @@ function ask(text, manual) {
     const data = {message, conversation_id:conversation};
     if (byId('singleTurn').checked) data.single_turn = true;
     if (manual && selectedIds.length) data.selected_ids = selectedIds.slice();
-    const result = await request('chat', data, CHAT_TIMEOUT);
-    showAnswer(message, result);
     if (manual) {
       input.value = '';
       selectedIds = [];
-      document.querySelectorAll('#list [aria-pressed=true]').forEach(node => node.setAttribute('aria-pressed', 'false'));
+      renderList(sortedNews(filteredNews()));
+      renderSelectedBar();
     }
-    setStatus(selectionStatus());
+    welcome.remove();
+    const qNode = element('div', message, 'question');
+    const reply = element('div', '', 'reply streaming');
+    const modeTag = element('span', '生成中…', 'mode streaming');
+    const bodyBox = element('div', '', 'md');
+    const cursor = element('span', '', 'stream-cursor');
+    bodyBox.append(cursor);
+    reply.append(modeTag, bodyBox);
+    thread.append(qNode, reply);
+    thread.scrollTop = thread.scrollHeight;
+
+    let streamText = '';
+    const renderStream = () => {
+      const rendered = renderMarkdown(streamText);
+      const lastBlock = rendered.lastElementChild;
+      if (lastBlock && lastBlock.tagName === 'P') lastBlock.append(cursor);
+      else if (lastBlock && (lastBlock.tagName === 'UL' || lastBlock.tagName === 'OL') && lastBlock.lastElementChild) lastBlock.lastElementChild.append(cursor);
+      else rendered.append(cursor);
+      reply.replaceChildren(modeTag, rendered);
+      thread.scrollTop = thread.scrollHeight;
+    };
+
+    try {
+      const result = await streamChat(data, {
+        onDelta: piece => {
+          streamText += piece;
+          renderStream();
+        },
+        onStatus: label => {
+          modeTag.textContent = label || '生成中…';
+        },
+        onReset: () => {
+          streamText = '';
+          const fresh = element('div', '', 'md');
+          fresh.append(cursor);
+          reply.replaceChildren(modeTag, fresh);
+        },
+      }, CHAT_TIMEOUT);
+      conversation = result.conversation_id;
+      fillReplyDom(reply, result);
+      recordTurn(message, result);
+      thread.scrollTop = thread.scrollHeight;
+      setStatus(selectionStatus());
+    } catch (error) {
+      reply.classList.remove('streaming');
+      reply.replaceChildren(
+        element('span', '请求失败', 'mode'),
+        element('p', error.message || '网络异常，请稍后重试。')
+      );
+      throw error;
+    }
   });
 }
 
@@ -989,7 +1192,8 @@ byId('reset').onclick = () => run(async () => {
   byId('historyPanel').classList.remove('open');
   byId('historyBtn').setAttribute('aria-expanded', 'false');
   selectedIds = [];
-  document.querySelectorAll('#list button').forEach(node => node.setAttribute('aria-pressed', 'false'));
+  renderList(sortedNews(filteredNews()));
+  renderSelectedBar();
   renderHistory();
   setStatus('新对话已开始，选文已清空。');
 });

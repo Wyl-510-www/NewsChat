@@ -3,12 +3,16 @@ import asyncio
 import json
 import logging
 import os
+from collections.abc import AsyncIterator
+from datetime import datetime, timedelta, timezone
 from time import perf_counter
 import re
 
 import httpx
 
 from app.core.contracts import Answer, News
+
+BEIJING_TZ = timezone(timedelta(hours=8))
 
 ENDPOINT = "https://api.deepseek.com/chat/completions"
 SYSTEM = (
@@ -25,21 +29,42 @@ def local(refs: list[News], reason: str) -> Answer:
     return Answer(answer=text, mode="local", fallback_reason=reason)
 
 
-# 整理为非流式请求，链接始终由后端提供。
-def payload(message: str, refs: list[News], history: list[tuple[str, str]]) -> dict:
+# 将带时区的发布时间转为北京时间可读字符串，方便模型准确区分发布日期与电讯落款日期。
+def _beijing_time(value: str | None) -> str:
+    text = (value or "").strip()
+    if not text:
+        return ""
+    try:
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return text
+    if dt.tzinfo is not None:
+        return dt.astimezone(BEIJING_TZ).strftime("%Y-%m-%d %H:%M")
+    return text
+
+
+# 整理请求体，默认非流式，流式接口传入 stream=True；链接始终由后端提供。
+def payload(message: str, refs: list[News], history: list[tuple[str, str]],
+            stream: bool = False) -> dict:
     # 比较轮的材料顺序可能与上轮相反，明确给出本轮的实际引用标记。
+    today_bj = datetime.now(BEIJING_TZ).strftime("%Y年%m月%d日")
     markers = "、".join(f"[{row.id}]" for row in refs[:3])
-    instruction = f"本轮引用首次出现的顺序必须为{markers}，请自然融入回答内容中。"
+    instruction = (
+        f"当前北京时间日期为{today_bj}，涉及“今天”时请以该日期和材料发布时间为准，"
+        f"不要把报道正文里的电讯落款日期（如“20日电/20日报道”）误当作今天。"
+        f"本轮引用首次出现的顺序必须为{markers}，请自然融入回答内容中。"
+    )
     messages = [{"role": "system", "content": SYSTEM + instruction}]
     for question, reply in history[-3:]:
         messages.extend([{"role": "user", "content": question},
                          {"role": "assistant", "content": reply}])
     evidence = [{"id": row.id, "title": row.title, "source": row.source,
+                 "published_at": _beijing_time(row.published_at),
                  "summary": row.summary[:3000]} for row in refs[:3]]
     messages.append({"role": "user", "content": json.dumps(
-        {"问题": message, "材料": evidence}, ensure_ascii=False)})
+        {"当前日期": today_bj, "问题": message, "材料": evidence}, ensure_ascii=False)})
     return {"model": os.getenv("DEEPSEEK_MODEL") or "deepseek-flash",
-            "messages": messages, "stream": False, "thinking": {"type": "disabled"}}
+            "messages": messages, "stream": stream, "thinking": {"type": "disabled"}}
 
 
 # 只接受所有本轮 ID 都有对应引用且无额外编号或链接的回答。
@@ -141,3 +166,133 @@ async def _generate(message: str, refs: list[News], history: list[tuple[str, str
         return local(refs, "模型接口不可用")
     except (AttributeError, KeyError, IndexError, TypeError, ValueError):
         return local(refs, "模型响应格式异常")
+
+
+# 流式生成回答：逐块推送模型增量，流结束后执行与非流式一致的引用校验、一次自动修正与安全回退。
+async def stream_answer(
+    message: str, refs: list[News], history: list[tuple[str, str]]
+) -> AsyncIterator[tuple[str, object]]:
+    start = perf_counter()
+    final: Answer | None = None
+    refs = refs[:3]
+    try:
+        if not refs or any(not row.summary.strip() for row in refs):
+            final = Answer(answer="材料不足，请重新选择有摘要的新闻。", mode="insufficient")
+            yield ("done", final)
+            return
+        key = os.getenv("DEEPSEEK_API_KEY", "").strip()
+        if not key:
+            final = local(refs, "未配置模型密钥")
+            yield ("done", final)
+            return
+        try:
+            seconds = float(os.getenv("DEEPSEEK_TIMEOUT_SECONDS", "20"))
+        except ValueError:
+            final = local(refs, "超时配置无效")
+            yield ("done", final)
+            return
+        if not 0 < seconds <= 120:
+            final = local(refs, "超时配置无效")
+            yield ("done", final)
+            return
+        if not key.isascii() or not key.isprintable() or " " in key:
+            final = local(refs, "模型密钥格式错误")
+            yield ("done", final)
+            return
+
+        request = payload(message, refs, history, stream=True)
+        try:
+            async with asyncio.timeout(seconds), httpx.AsyncClient(timeout=seconds) as client:
+                for attempt in range(2):
+                    if attempt == 1:
+                        yield ("reset", "")
+                        yield ("status", "引用校验未通过，正在自动修正…")
+                    parts: list[str] = []
+                    finish_reason: str | None = None
+                    saw_done = False
+                    async with client.stream(
+                        "POST", ENDPOINT, headers={"Authorization": f"Bearer {key}"}, json=request
+                    ) as response:
+                        response.raise_for_status()
+                        async for raw_line in response.aiter_lines():
+                            line = raw_line.strip()
+                            if not line or not line.startswith("data:"):
+                                continue
+                            data_str = line[5:].strip()
+                            if data_str == "[DONE]":
+                                saw_done = True
+                                break
+                            chunk = json.loads(data_str)
+                            choices = chunk.get("choices") or []
+                            if not choices:
+                                continue
+                            choice = choices[0]
+                            if choice.get("finish_reason") is not None:
+                                finish_reason = choice["finish_reason"]
+                            delta = choice.get("delta") or {}
+                            piece = delta.get("content")
+                            if piece is not None:
+                                if not isinstance(piece, str):
+                                    final = local(refs, "模型响应格式异常")
+                                    yield ("done", final)
+                                    return
+                                if piece:
+                                    parts.append(piece)
+                                    yield ("delta", piece)
+                    content = "".join(parts)
+                    if finish_reason != "stop" or not saw_done:
+                        final = local(refs, "模型回答未正常结束")
+                        yield ("done", final)
+                        return
+                    if not content.strip():
+                        final = local(refs, "模型回答为空")
+                        yield ("done", final)
+                        return
+                    error = citation_error(content, refs)
+                    if error is None:
+                        final = Answer(answer=content.strip(), mode="model")
+                        yield ("done", final)
+                        return
+                    logging.getLogger("uvicorn.error").warning(
+                        "模型流式引用校验失败 attempt=%s reason=%s expected=%s actual=%s",
+                        attempt + 1, error, [row.id for row in refs],
+                        re.findall(r"\[([0-9]+)\]", content),
+                    )
+                    if attempt == 1:
+                        final = local(refs, f"模型引用与材料不符：{error}（修正后仍未通过）")
+                        yield ("done", final)
+                        return
+                    markers = "、".join(f"[{row.id}]" for row in refs)
+                    request["messages"].extend([
+                        {"role": "assistant", "content": content},
+                        {"role": "user", "content": (
+                            f"上次回答校验失败：{error}。请重新完整回答原问题，仍只使用本轮材料。"
+                            f"每篇都要引用，首次引用顺序必须为{markers}，编号对应的事实不得互换。"
+                            "仅用单个方括号标注新闻ID，不使用其他方括号、【】或网址。"
+                            "保留原问题要求的介绍或对比形式。")},
+                    ])
+        except (TimeoutError, httpx.TimeoutException):
+            final = local(refs, "模型请求超时")
+            yield ("done", final)
+        except httpx.HTTPStatusError as exc:
+            reason = {
+                401: "模型身份认证失败", 403: "模型访问被拒绝",
+                402: "模型账户余额不足", 429: "模型请求频率受限",
+            }.get(exc.response.status_code, "模型服务异常")
+            final = local(refs, reason)
+            yield ("done", final)
+        except httpx.RequestError:
+            final = local(refs, "模型网络连接异常")
+            yield ("done", final)
+        except httpx.HTTPError:
+            final = local(refs, "模型接口不可用")
+            yield ("done", final)
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+            final = local(refs, "模型响应格式异常")
+            yield ("done", final)
+    finally:
+        if final is not None:
+            logging.getLogger("uvicorn.error").info(
+                "新闻流式回答 mode=%s elapsed_ms=%.1f reason=%s",
+                final.mode, (perf_counter() - start) * 1000, final.fallback_reason or "-",
+            )
